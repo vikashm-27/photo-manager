@@ -1,3 +1,1 @@
-﻿# photo-manager
 # photo-manager
-
