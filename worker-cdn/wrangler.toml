@@ -1,0 +1,10 @@
+name = "photo-studio-media-cdn"
+main = "src/index.ts"
+compatibility_date = "2025-02-01"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "studio-gallery-media"
+
+# Set JWT_SECRET via: npx wrangler secret put JWT_SECRET
+# Map to custom domain route in Cloudflare Dashboard: media.studiodomain.com/*

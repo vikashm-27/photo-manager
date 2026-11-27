@@ -1,0 +1,442 @@
+import crypto from "crypto";
+import { Router } from "express";
+import { asc, desc, eq, and, sql } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "../db";
+import { comments, events, folders, photos, selections } from "../db/schema";
+import { hashPassword } from "../lib/auth";
+import {
+  generateCsv,
+  generateLightroomFilter,
+  generateMacCommand,
+  generateTxt,
+  generateWindowsBat,
+  type ExportSelectionRow,
+} from "../lib/exporters";
+import { requireAdmin, type AuthenticatedRequest } from "../middleware/requireAdmin";
+
+const router = Router();
+router.use(requireAdmin);
+
+function generateSlug(length = 12): string {
+  return crypto.randomBytes(9).toString("base64url").slice(0, length);
+}
+
+const createEventSchema = z.object({
+  name: z.string().min(1, "Event name is required").max(160),
+  clientName: z.string().min(1, "Client name is required").max(160),
+  eventDate: z.string().max(40).optional().nullable(),
+  selectionLimit: z.number().int().min(1).max(10000).default(450),
+  password: z.string().min(4, "Gallery password must be at least 4 characters"),
+  expiresAt: z.string().datetime().optional().nullable(),
+  folders: z.array(z.string().trim().min(1).max(80)).optional(),
+});
+
+const updateEventSchema = z.object({
+  name: z.string().min(1).max(160).optional(),
+  clientName: z.string().min(1).max(160).optional(),
+  eventDate: z.string().max(40).optional().nullable(),
+  selectionLimit: z.number().int().min(1).max(10000).optional(),
+  status: z.enum(["draft", "ready", "submitted", "locked"]).optional(),
+  password: z.string().min(4).optional(),
+  expiresAt: z.string().datetime().optional().nullable(),
+});
+
+const createFolderSchema = z.object({
+  name: z.string().trim().min(1, "Folder name is required").max(80),
+  sortOrder: z.number().int().min(0).optional(),
+});
+
+router.get("/", async (_req, res) => {
+  const allEvents = await db
+    .select({
+      id: events.id,
+      slug: events.slug,
+      name: events.name,
+      clientName: events.clientName,
+      eventDate: events.eventDate,
+      selectionLimit: events.selectionLimit,
+      watermarkEnabled: events.watermarkEnabled,
+      status: events.status,
+      expiresAt: events.expiresAt,
+      createdAt: events.createdAt,
+      updatedAt: events.updatedAt,
+    })
+    .from(events)
+    .orderBy(desc(events.createdAt));
+
+  const photoCounts = await db
+    .select({
+      eventId: photos.eventId,
+      count: sql<number>`count(*)::int`,
+    })
+    .from(photos)
+    .groupBy(photos.eventId);
+
+  const selectionCounts = await db
+    .select({
+      eventId: selections.eventId,
+      count: sql<number>`count(*)::int`,
+    })
+    .from(selections)
+    .groupBy(selections.eventId);
+
+  const allFolders = await db
+    .select()
+    .from(folders)
+    .orderBy(asc(folders.sortOrder), asc(folders.createdAt));
+
+  const photoMap = new Map(photoCounts.map((r) => [r.eventId, r.count]));
+  const selectionMap = new Map(selectionCounts.map((r) => [r.eventId, r.count]));
+  const folderMap = new Map<string, typeof allFolders>();
+
+  for (const f of allFolders) {
+    const list = folderMap.get(f.eventId) || [];
+    list.push(f);
+    folderMap.set(f.eventId, list);
+  }
+
+  res.json({
+    events: allEvents.map((ev) => ({
+      ...ev,
+      photoCount: photoMap.get(ev.id) ?? 0,
+      selectionCount: selectionMap.get(ev.id) ?? 0,
+      folders: folderMap.get(ev.id) ?? [],
+    })),
+  });
+});
+
+router.post("/", async (req: AuthenticatedRequest, res) => {
+  const parsed = createEventSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid input" });
+    return;
+  }
+
+  const data = parsed.data;
+  const passwordHash = await hashPassword(data.password);
+  const slug = generateSlug(12);
+
+  const [created] = await db
+    .insert(events)
+    .values({
+      slug,
+      name: data.name.trim(),
+      clientName: data.clientName.trim(),
+      eventDate: data.eventDate?.trim() || null,
+      selectionLimit: data.selectionLimit,
+      passwordHash,
+      status: "draft",
+      expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
+      createdBy: req.user?.id ?? null,
+    })
+    .returning({
+      id: events.id,
+      slug: events.slug,
+      name: events.name,
+      clientName: events.clientName,
+      eventDate: events.eventDate,
+      selectionLimit: events.selectionLimit,
+      watermarkEnabled: events.watermarkEnabled,
+      status: events.status,
+      expiresAt: events.expiresAt,
+      createdAt: events.createdAt,
+    });
+
+  const uniqueFolderNames = Array.from(
+    new Set((data.folders ?? []).map((f) => f.trim()).filter(Boolean))
+  );
+
+  let createdFolders: (typeof folders.$inferSelect)[] = [];
+  if (uniqueFolderNames.length > 0) {
+    createdFolders = await db
+      .insert(folders)
+      .values(
+        uniqueFolderNames.map((name, idx) => ({
+          eventId: created.id,
+          name,
+          sortOrder: idx,
+        }))
+      )
+      .returning();
+  }
+
+  res.status(201).json({
+    event: {
+      ...created,
+      photoCount: 0,
+      selectionCount: 0,
+      folders: createdFolders,
+    },
+  });
+});
+
+router.get("/:id", async (req, res) => {
+  const eventId = String(req.params.id);
+  const [event] = await db
+    .select({
+      id: events.id,
+      slug: events.slug,
+      name: events.name,
+      clientName: events.clientName,
+      eventDate: events.eventDate,
+      selectionLimit: events.selectionLimit,
+      watermarkEnabled: events.watermarkEnabled,
+      status: events.status,
+      expiresAt: events.expiresAt,
+      createdAt: events.createdAt,
+      updatedAt: events.updatedAt,
+    })
+    .from(events)
+    .where(eq(events.id, eventId))
+    .limit(1);
+
+  if (!event) {
+    res.status(404).json({ error: "Event not found" });
+    return;
+  }
+
+  const eventFolders = await db
+    .select()
+    .from(folders)
+    .where(eq(folders.eventId, eventId))
+    .orderBy(asc(folders.sortOrder), asc(folders.createdAt));
+
+  const [photoStats] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(photos)
+    .where(eq(photos.eventId, eventId));
+
+  const [selectionStats] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(selections)
+    .where(eq(selections.eventId, eventId));
+
+  res.json({
+    event: {
+      ...event,
+      photoCount: photoStats?.count ?? 0,
+      selectionCount: selectionStats?.count ?? 0,
+      folders: eventFolders,
+    },
+  });
+});
+
+router.patch("/:id", async (req, res) => {
+  const eventId = String(req.params.id);
+  const parsed = updateEventSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid input" });
+    return;
+  }
+
+  const data = parsed.data;
+  const updates: Record<string, unknown> = { updatedAt: new Date() };
+  if (data.name !== undefined) updates.name = data.name.trim();
+  if (data.clientName !== undefined) updates.clientName = data.clientName.trim();
+  if (data.eventDate !== undefined) updates.eventDate = data.eventDate?.trim() || null;
+  if (data.selectionLimit !== undefined) updates.selectionLimit = data.selectionLimit;
+  if (data.status !== undefined) updates.status = data.status;
+  if (data.expiresAt !== undefined) {
+    updates.expiresAt = data.expiresAt ? new Date(data.expiresAt) : null;
+  }
+  if (data.password !== undefined) {
+    updates.passwordHash = await hashPassword(data.password);
+  }
+
+  const [updated] = await db
+    .update(events)
+    .set(updates)
+    .where(eq(events.id, eventId))
+    .returning({
+      id: events.id,
+      slug: events.slug,
+      name: events.name,
+      clientName: events.clientName,
+      eventDate: events.eventDate,
+      selectionLimit: events.selectionLimit,
+      watermarkEnabled: events.watermarkEnabled,
+      status: events.status,
+      expiresAt: events.expiresAt,
+      createdAt: events.createdAt,
+      updatedAt: events.updatedAt,
+    });
+
+  if (!updated) {
+    res.status(404).json({ error: "Event not found" });
+    return;
+  }
+
+  res.json({ event: updated });
+});
+
+router.post("/:id/folders", async (req, res) => {
+  const eventId = String(req.params.id);
+  const parsed = createFolderSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid input" });
+    return;
+  }
+
+  const [event] = await db
+    .select({ id: events.id })
+    .from(events)
+    .where(eq(events.id, eventId))
+    .limit(1);
+
+  if (!event) {
+    res.status(404).json({ error: "Event not found" });
+    return;
+  }
+
+  const [folder] = await db
+    .insert(folders)
+    .values({
+      eventId,
+      name: parsed.data.name,
+      sortOrder: parsed.data.sortOrder ?? 0,
+    })
+    .returning();
+
+  res.status(201).json({ folder });
+});
+
+router.delete("/:id/folders/:folderId", async (req, res) => {
+  const eventId = String(req.params.id);
+  const folderId = String(req.params.folderId);
+
+  const deleted = await db
+    .delete(folders)
+    .where(and(eq(folders.id, folderId), eq(folders.eventId, eventId)))
+    .returning({ id: folders.id });
+
+  if (deleted.length === 0) {
+    res.status(404).json({ error: "Folder not found" });
+    return;
+  }
+
+  res.json({ ok: true });
+});
+
+async function getEventExportRows(eventId: string) {
+  const selectedRows = await db
+    .select({
+      photoId: photos.id,
+      originalFilename: photos.originalFilename,
+      thumbKey: photos.thumbKey,
+      previewKey: photos.previewKey,
+      width: photos.width,
+      height: photos.height,
+      blurhash: photos.blurhash,
+      folderName: folders.name,
+      selectedAt: selections.createdAt,
+    })
+    .from(selections)
+    .innerJoin(photos, eq(selections.photoId, photos.id))
+    .leftJoin(folders, eq(photos.folderId, folders.id))
+    .where(eq(selections.eventId, eventId))
+    .orderBy(asc(folders.sortOrder), asc(photos.originalFilename));
+
+  const eventComments = await db
+    .select()
+    .from(comments)
+    .where(eq(comments.eventId, eventId))
+    .orderBy(asc(comments.createdAt));
+
+  const commentMap = new Map<string, string[]>();
+  for (const c of eventComments) {
+    const list = commentMap.get(c.photoId) || [];
+    list.push(`${c.authorName}: ${c.text}`);
+    commentMap.set(c.photoId, list);
+  }
+
+  return selectedRows.map((r) => ({
+    ...r,
+    folderName: r.folderName || "General",
+    comments: commentMap.get(r.photoId) || [],
+  }));
+}
+
+router.get("/:id/selections", async (req, res) => {
+  const eventId = String(req.params.id);
+  const [event] = await db
+    .select({ id: events.id, name: events.name, status: events.status, selectionLimit: events.selectionLimit })
+    .from(events)
+    .where(eq(events.id, eventId))
+    .limit(1);
+
+  if (!event) {
+    res.status(404).json({ error: "Event not found" });
+    return;
+  }
+
+  const items = await getEventExportRows(eventId);
+  res.json({ event, selections: items });
+});
+
+router.patch("/:id/unlock", async (req, res) => {
+  const eventId = String(req.params.id);
+  const [updated] = await db
+    .update(events)
+    .set({ status: "ready", updatedAt: new Date() })
+    .where(eq(events.id, eventId))
+    .returning({ id: events.id, status: events.status });
+
+  if (!updated) {
+    res.status(404).json({ error: "Event not found" });
+    return;
+  }
+
+  res.json({ event: updated });
+});
+
+router.get("/:id/export", async (req, res) => {
+  const eventId = String(req.params.id);
+  const format = String(req.query.format || "txt");
+
+  const [event] = await db
+    .select({ id: events.id, slug: events.slug, name: events.name })
+    .from(events)
+    .where(eq(events.id, eventId))
+    .limit(1);
+
+  if (!event) {
+    res.status(404).json({ error: "Event not found" });
+    return;
+  }
+
+  const rows: ExportSelectionRow[] = await getEventExportRows(eventId);
+  const safeName = event.slug;
+
+  if (format === "csv") {
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${safeName}-selected.csv"`);
+    res.send(generateCsv(rows));
+    return;
+  }
+
+  if (format === "lightroom") {
+    res.json({ filterString: generateLightroomFilter(rows), count: rows.length });
+    return;
+  }
+
+  if (format === "bat") {
+    res.setHeader("Content-Type", "application/octet-stream");
+    res.setHeader("Content-Disposition", `attachment; filename="copy-selected-windows.bat"`);
+    res.send(generateWindowsBat());
+    return;
+  }
+
+  if (format === "command") {
+    res.setHeader("Content-Type", "application/octet-stream");
+    res.setHeader("Content-Disposition", `attachment; filename="copy-selected-mac.command"`);
+    res.send(generateMacCommand());
+    return;
+  }
+
+  res.setHeader("Content-Type", "text/plain; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="selected.txt"`);
+  res.send(generateTxt(rows));
+});
+
+export default router;
