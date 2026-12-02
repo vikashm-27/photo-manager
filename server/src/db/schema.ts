@@ -7,6 +7,8 @@ import {
   bigint,
   boolean,
   timestamp,
+  jsonb,
+  vector,
   uniqueIndex,
   index,
 } from "drizzle-orm/pg-core";
@@ -45,6 +47,7 @@ export const events = pgTable(
     eventDate: text("event_date"),
     selectionLimit: integer("selection_limit").default(450).notNull(),
     passwordHash: text("password_hash").notNull(),
+    galleryPasscode: text("gallery_passcode"),
     watermarkEnabled: boolean("watermark_enabled").default(false).notNull(),
     status: eventStatusEnum("status").default("draft").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
@@ -162,4 +165,23 @@ export const submissions = pgTable(
     submittedAt: timestamp("submitted_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index("submissions_event_id_idx").on(table.eventId)]
+);
+
+export const photoFaces = pgTable(
+  "photo_faces",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    photoId: uuid("photo_id")
+      .notNull()
+      .references(() => photos.id, { onDelete: "cascade" }),
+    descriptor: vector("descriptor", { dimensions: 512 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("photo_faces_event_id_idx").on(table.eventId),
+    index("photo_faces_photo_id_idx").on(table.photoId),
+  ]
 );

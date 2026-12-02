@@ -1,29 +1,68 @@
 @import "tailwindcss";
 
 @theme {
-  --font-serif: "Playfair Display", Georgia, Cambria, "Times New Roman", Times, serif;
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: "Fraunces", Georgia, Cambria, "Times New Roman", Times, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Atelier Light & Darkroom Surface Tokens */
+  --color-alabaster: #faf9f6;
+  --color-bone: #f3f1ec;
+  --color-ink: #18181b;
+  --color-stone: #71717a;
+  --color-hairline: #e4e2dc;
+
+  /* Editorial Accents (Zero neon / zero purple gradients) */
+  --color-bronze: #9a6b4c;
+  --color-bronze-soft: #b5896b;
+  --color-sage: #2e6f5e;
+
+  /* Darkroom Mode Surfaces */
+  --color-darkroom: #111110;
+  --color-darkroom-elevated: #1c1b19;
+  --color-darkroom-hairline: #2c2a27;
+}
+
+html.dark {
+  --color-alabaster: #111110;
+  --color-bone: #1c1b19;
+  --color-ink: #f4f2ed;
+  --color-stone: #a1a1aa;
+  --color-hairline: #2c2a27;
+  --color-bronze: #c28e6b;
+  --color-bronze-soft: #d4a688;
+  --color-sage: #4fa38b;
+  color-scheme: dark;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #faf9f6;
-    color: #18181b;
+    background-color: var(--color-alabaster);
+    color: var(--color-ink);
     scroll-behavior: smooth;
   }
 
   body {
-    background-color: #faf9f6;
-    color: #18181b;
+    background-color: var(--color-alabaster);
+    color: var(--color-ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
   ::selection {
-    background-color: #18181b;
-    color: #faf9f6;
+    background-color: var(--color-ink);
+    color: var(--color-alabaster);
   }
+
+  :focus-visible {
+    outline: 2px solid var(--color-bronze);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 @media (prefers-reduced-motion: reduce) {

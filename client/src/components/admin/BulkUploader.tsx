@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
-import { Upload, Pause, Play, RotateCcw, AlertTriangle, CheckCircle2 } from "lucide-react";
+import {
+  Upload,
+  Pause,
+  Play,
+  RotateCcw,
+  AlertTriangle,
+  CheckCircle2,
+  FolderUp,
+  ImagePlus,
+  Cpu,
+  X,
+} from "lucide-react";
 import heic2any from "heic2any";
 import { apiFetch, type FolderItem, type PresignItemResponse } from "../../lib/api";
 import type { WorkerFailure, WorkerSuccess } from "../../workers/imageProcessor.worker";
@@ -36,12 +47,15 @@ export default function BulkUploader({
   onUploadComplete,
 }: BulkUploaderProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
   const [queue, setQueue] = useState<QueuedFile[]>([]);
   const [isRunning, setIsRunning] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [autoMapSubfolders, setAutoMapSubfolders] = useState(true);
+  const [showFileQueue, setShowFileQueue] = useState(false);
 
   const pausedRef = useRef(false);
   const runningRef = useRef(false);
@@ -63,22 +77,62 @@ export default function BulkUploader({
     setQueue(next);
   }
 
-  function enqueueFiles(fileList: FileList | File[]) {
+  async function enqueueFiles(
+    fileList: FileList | File[],
+    subfolderHints?: Map<File, string>
+  ) {
     const files = Array.from(fileList);
     if (files.length === 0) return;
 
     const newWarnings: string[] = [];
     const accepted: QueuedFile[] = [];
 
+    const folderMap = new Map<string, string>();
+    for (const f of folders) {
+      folderMap.set(f.name.trim().toLowerCase(), f.id);
+    }
+
+    async function resolveFolderId(file: File): Promise<string | null> {
+      if (!autoMapSubfolders || selectedFolderId !== null) {
+        return selectedFolderId;
+      }
+      const relPath =
+        subfolderHints?.get(file) ||
+        (file as File & { webkitRelativePath?: string }).webkitRelativePath ||
+        "";
+      const parts = relPath.split("/").filter(Boolean);
+      const parentName = parts.length >= 2 ? parts[parts.length - 2].trim() : "";
+      if (!parentName) return selectedFolderId;
+
+      const key = parentName.toLowerCase();
+      const existingId = folderMap.get(key);
+      if (existingId) return existingId;
+
+      try {
+        const res = await apiFetch<{ folder: FolderItem }>(
+          `/admin/events/${eventId}/folders`,
+          {
+            method: "POST",
+            body: JSON.stringify({ name: parentName }),
+          }
+        );
+        folderMap.set(key, res.folder.id);
+        return res.folder.id;
+      } catch {
+        return selectedFolderId;
+      }
+    }
+
     for (const file of files) {
       if (!/\.(jpe?g|png|webp|heic|heif|cr2|cr3|nef|arw|dng|raf|orf|rw2|sr2|pef)$/i.test(file.name)) {
         newWarnings.push(`${file.name}: Unsupported file format.`);
         continue;
       }
+      const resolvedFolderId = await resolveFolderId(file);
       accepted.push({
         clientId: crypto.randomUUID(),
         file,
-        folderId: selectedFolderId,
+        folderId: resolvedFolderId,
         status: "pending",
       });
     }
@@ -431,10 +485,13 @@ export default function BulkUploader({
     }
   }
 
-  async function scanFilesFromDataTransfer(dataTransfer: DataTransfer): Promise<File[]> {
+  async function scanFilesFromDataTransfer(
+    dataTransfer: DataTransfer
+  ): Promise<{ files: File[]; subfolderHints: Map<File, string> }> {
+    const subfolderHints = new Map<File, string>();
     const items = dataTransfer.items;
     if (!items || items.length === 0) {
-      return Array.from(dataTransfer.files || []);
+      return { files: Array.from(dataTransfer.files || []), subfolderHints };
     }
 
     const files: File[] = [];
@@ -444,6 +501,9 @@ export default function BulkUploader({
       if (entry.isFile) {
         try {
           const file = await new Promise<File>((resolve, reject) => entry.file(resolve, reject));
+          if (typeof entry.fullPath === "string") {
+            subfolderHints.set(file, entry.fullPath);
+          }
           files.push(file);
         } catch {
           // Ignore unreadable entries
@@ -475,24 +535,24 @@ export default function BulkUploader({
       for (const entry of entries) {
         await traverseEntry(entry);
       }
-      return files;
+      return { files, subfolderHints };
     }
 
-    return Array.from(dataTransfer.files || []);
+    return { files: Array.from(dataTransfer.files || []), subfolderHints };
   }
 
   async function handleDrop(e: DragEvent<HTMLDivElement>) {
     e.preventDefault();
     setDragActive(false);
-    const files = await scanFilesFromDataTransfer(e.dataTransfer);
+    const { files, subfolderHints } = await scanFilesFromDataTransfer(e.dataTransfer);
     if (files.length > 0) {
-      enqueueFiles(files);
+      void enqueueFiles(files, subfolderHints);
     }
   }
 
   function handleFileInput(e: ChangeEvent<HTMLInputElement>) {
     if (e.target.files?.length) {
-      enqueueFiles(e.target.files);
+      void enqueueFiles(e.target.files);
       e.target.value = "";
     }
   }
@@ -515,33 +575,55 @@ export default function BulkUploader({
   }
 
   return (
-    <div className="bg-white border border-stone-200 rounded-lg p-6 space-y-5">
+    <div className="bg-bone/50 border border-hairline rounded-sm p-6 sm:p-7 space-y-6">
+      {/* Header & Ceremony Folder Target */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="font-serif text-lg text-stone-900">Upload Photos</h2>
-          <p className="text-xs text-stone-500 mt-0.5">
-            Resized locally in your browser to 400px + 2560px WebP before upload. Keep this tab open.
+        <div className="space-y-1">
+          <div className="flex items-center gap-2.5">
+            <h2 className="font-serif text-xl tracking-tight text-ink">Upload Photos</h2>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-sm text-[10px] font-mono bg-alabaster text-bronze border border-hairline">
+              <Cpu className="w-3 h-3" />
+              400px + 2560px WebP
+            </span>
+          </div>
+          <p className="text-xs text-stone">
+            Resized locally in your browser before upload &mdash; keep this tab open.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <label className="text-xs text-stone-500">Ceremony Folder:</label>
-          <select
-            value={selectedFolderId ?? ""}
-            onChange={(e) => onFolderChange(e.target.value || null)}
-            disabled={isRunning}
-            className="text-xs border border-stone-200 rounded px-2.5 py-1.5 bg-white text-stone-800 focus:outline-none focus:border-stone-700"
-          >
-            <option value="">All / Unassigned</option>
-            {folders.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
-          </select>
+        <div className="flex flex-wrap items-center gap-3">
+          {selectedFolderId === null && (
+            <label className="inline-flex items-center gap-1.5 text-[11px] text-stone cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={autoMapSubfolders}
+                onChange={(e) => setAutoMapSubfolders(e.target.checked)}
+                disabled={isRunning}
+                className="rounded-sm border-hairline bg-alabaster accent-bronze"
+              />
+              <span>Auto-map subfolders to ceremonies</span>
+            </label>
+          )}
+          <div className="flex items-center gap-2">
+            <label className="text-xs text-stone">Target Ceremony:</label>
+            <select
+              value={selectedFolderId ?? ""}
+              onChange={(e) => onFolderChange(e.target.value || null)}
+              disabled={isRunning}
+              className="text-xs border border-hairline rounded-sm px-3 py-2 bg-alabaster text-ink focus:outline-none focus:border-ink disabled:opacity-50 transition-colors"
+            >
+              <option value="">All / Auto-map</option>
+              {folders.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
+      {/* Dropzone */}
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -550,55 +632,123 @@ export default function BulkUploader({
         onDragLeave={() => setDragActive(false)}
         onDrop={handleDrop}
         onClick={() => fileInputRef.current?.click()}
-        className={`border-2 border-dashed rounded-lg py-10 px-6 text-center cursor-pointer transition-colors ${
+        className={`relative border border-dashed rounded-sm py-10 px-6 text-center cursor-pointer transition-all ${
           dragActive
-            ? "border-stone-800 bg-stone-50"
-            : "border-stone-200 hover:border-stone-400"
+            ? "border-bronze bg-bronze/5"
+            : "border-hairline bg-alabaster/70 hover:border-ink/40 hover:bg-alabaster"
         }`}
       >
         <input
           ref={fileInputRef}
           type="file"
           multiple
-          accept=".jpg,.jpeg,.png,.webp,.heic,.heif,.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2,.pef"
+          accept=".jpg,.jpeg,.png,.webp"
           onChange={handleFileInput}
           className="hidden"
         />
-        <Upload className="w-6 h-6 text-stone-400 mx-auto mb-2.5" strokeWidth={1.5} />
-        <p className="text-sm text-stone-800 font-medium">
-          Drop photos, iPhone HEIC, or RAW files here
+        <input
+          ref={folderInputRef}
+          type="file"
+          multiple
+          {...({ webkitdirectory: "" } as Record<string, string>)}
+          onChange={handleFileInput}
+          className="hidden"
+        />
+
+        <div className="w-11 h-11 rounded-sm bg-bone border border-hairline flex items-center justify-center mx-auto mb-4 text-bronze">
+          <Upload className="w-5 h-5" strokeWidth={1.75} />
+        </div>
+
+        <p className="font-serif text-lg text-ink">
+          Drop JPEG, PNG, or WebP photos or folders here
         </p>
-        <p className="text-xs text-stone-400 mt-1">
-          Supports JPEG, PNG, WebP, iPhone (HEIC/HEIF, ProRAW DNG), and Camera RAW (Sony, Canon, Nikon)
+        <p className="text-xs text-stone mt-1.5 max-w-lg mx-auto">
+          Original filenames are preserved verbatim for one-click album editor export. Camera RAW files are rejected.
         </p>
+
+        {/* Action Buttons inside Dropzone */}
+        <div
+          className="mt-5 flex flex-wrap items-center justify-center gap-2.5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-ink text-alabaster text-xs font-medium hover:bg-ink/90 transition-colors cursor-pointer"
+          >
+            <ImagePlus className="w-3.5 h-3.5" />
+            <span>Select Files</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => folderInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-bone border border-hairline text-ink text-xs font-medium hover:border-ink/40 transition-colors cursor-pointer"
+          >
+            <FolderUp className="w-3.5 h-3.5 text-bronze" />
+            <span>Select Entire Folder</span>
+          </button>
+        </div>
+
+        {/* Supported Format Badges */}
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-mono text-stone">
+          <span className="px-2.5 py-0.5 rounded-sm bg-bone/70 border border-hairline">
+            .JPG / .JPEG
+          </span>
+          <span className="px-2.5 py-0.5 rounded-sm bg-bone/70 border border-hairline">
+            .PNG
+          </span>
+          <span className="px-2.5 py-0.5 rounded-sm bg-bone/70 border border-hairline">
+            .WEBP
+          </span>
+        </div>
       </div>
 
+      {/* Skipped / Warning Banner */}
       {warnings.length > 0 && (
-        <div className="bg-amber-50 border border-amber-200 rounded p-3 text-xs text-amber-800 space-y-1">
-          <div className="font-medium flex items-center gap-1.5">
-            <AlertTriangle className="w-3.5 h-3.5" />
-            Skipped files
+        <div className="bg-amber-50 border border-amber-200 rounded-sm p-4 text-xs text-amber-900 space-y-1.5 relative">
+          <div className="flex items-center justify-between gap-2">
+            <div className="font-semibold flex items-center gap-1.5 text-amber-800">
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>Skipped files ({warnings.length})</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setWarnings([])}
+              className="text-amber-700 hover:text-amber-950 cursor-pointer"
+              title="Dismiss warnings"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
           {warnings.slice(0, 5).map((w, i) => (
-            <div key={i}>{w}</div>
+            <div key={i} className="text-amber-800 font-mono text-[11px]">
+              {w}
+            </div>
           ))}
         </div>
       )}
 
+      {/* Live Pipeline Progress */}
       {total > 0 && (
-        <div className="space-y-3 pt-1">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600">
-            <div className="flex items-center gap-3">
-              <span className="font-medium text-stone-900 tabular-nums">
-                {completedCount} / {total} processed
+        <div className="bg-alabaster border border-hairline rounded-sm p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-mono font-semibold text-ink tabular-nums">
+                {completedCount} / {total} processed ({progressPct}%)
               </span>
               {dupCount > 0 && (
-                <span className="text-stone-500">({dupCount} duplicates skipped)</span>
+                <span className="text-stone font-mono text-[11px]">
+                  {dupCount} duplicates skipped
+                </span>
               )}
               {failedCount > 0 && (
-                <span className="text-red-600">{failedCount} failed</span>
+                <span className="text-red-700 font-mono text-[11px]">
+                  {failedCount} failed
+                </span>
               )}
-              {etaText && <span className="text-stone-400">{etaText}</span>}
+              {etaText && (
+                <span className="text-bronze font-mono text-[11px]">{etaText}</span>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
@@ -606,15 +756,15 @@ export default function BulkUploader({
                 <button
                   type="button"
                   onClick={() => setIsPaused((p) => !p)}
-                  className="inline-flex items-center gap-1 px-3 py-1 border border-stone-200 rounded text-xs text-stone-700 hover:bg-stone-50 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-hairline bg-bone rounded-sm text-xs text-ink hover:border-ink/40 cursor-pointer"
                 >
                   {isPaused ? (
                     <>
-                      <Play className="w-3 h-3" /> Resume
+                      <Play className="w-3 h-3 text-sage" /> Resume
                     </>
                   ) : (
                     <>
-                      <Pause className="w-3 h-3" /> Pause
+                      <Pause className="w-3 h-3 text-bronze" /> Pause
                     </>
                   )}
                 </button>
@@ -623,25 +773,99 @@ export default function BulkUploader({
                 <button
                   type="button"
                   onClick={handleRetryFailed}
-                  className="inline-flex items-center gap-1 px-3 py-1 bg-stone-900 text-white rounded text-xs hover:bg-stone-800 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-ink text-alabaster rounded-sm text-xs font-medium hover:bg-ink/90 cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" /> Retry Failed
                 </button>
               )}
               {!isRunning && failedCount === 0 && completedCount === total && (
-                <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Complete
+                <span className="inline-flex items-center gap-1.5 text-sage font-medium">
+                  <CheckCircle2 className="w-4 h-4" /> Complete
                 </span>
               )}
             </div>
           </div>
 
-          <div className="w-full h-2 bg-stone-100 rounded-full overflow-hidden">
+          <div className="w-full h-1.5 bg-bone rounded-sm overflow-hidden">
             <div
-              className="h-full bg-stone-900 transition-all duration-300"
+              className={`h-full transition-all duration-300 ${
+                !isRunning && failedCount === 0 && completedCount === total
+                  ? "bg-sage"
+                  : "bg-bronze"
+              }`}
               style={{ width: `${progressPct}%` }}
             />
           </div>
+
+          <div className="flex items-center justify-between pt-1">
+            <button
+              type="button"
+              onClick={() => setShowFileQueue((q) => !q)}
+              className="text-[11px] font-medium text-stone hover:text-ink underline underline-offset-4 cursor-pointer"
+            >
+              {showFileQueue ? "Hide file queue" : `View file queue (${total})`}
+            </button>
+          </div>
+
+          {showFileQueue && (
+            <div className="max-h-60 overflow-y-auto border border-hairline rounded-sm divide-y divide-hairline bg-bone/30">
+              {queue.slice(0, 100).map((item) => {
+                const sizeKb = Math.round(item.file.size / 1024);
+                const sizeLabel =
+                  sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
+                const statusBadge =
+                  item.status === "done"
+                    ? "bg-sage/10 text-sage border-sage/25"
+                    : item.status === "failed"
+                      ? "bg-red-50 text-red-700 border-red-200"
+                      : item.status === "uploading" || item.status === "processing"
+                        ? "bg-bronze/10 text-bronze border-bronze/25"
+                        : "bg-bone text-stone border-hairline";
+                const statusText =
+                  item.status === "processing"
+                    ? "Resizing WebP"
+                    : item.status === "uploading"
+                      ? "Uploading"
+                      : item.status === "done"
+                        ? "Complete"
+                        : item.status === "duplicate"
+                          ? "Duplicate"
+                          : item.status === "failed"
+                            ? "Failed"
+                            : "Queued";
+                return (
+                  <div
+                    key={item.clientId}
+                    className="px-3 py-2 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="font-mono text-[11px] text-ink truncate">
+                        {item.file.name}
+                      </div>
+                      {item.error && (
+                        <div className="text-[10px] text-red-700 truncate">
+                          {item.error}
+                        </div>
+                      )}
+                    </div>
+                    <span className="font-mono text-[10px] text-stone shrink-0 tabular-nums">
+                      {sizeLabel}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 text-[10px] font-medium rounded-sm border shrink-0 ${statusBadge}`}
+                    >
+                      {statusText}
+                    </span>
+                  </div>
+                );
+              })}
+              {queue.length > 100 && (
+                <div className="px-3 py-2 text-[11px] text-stone text-center">
+                  Showing first 100 of {queue.length} queued files
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

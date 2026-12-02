@@ -50,10 +50,12 @@ export interface EventItem {
   clientName: string;
   eventDate: string | null;
   selectionLimit: number;
+  galleryPasscode?: string | null;
   watermarkEnabled: boolean;
   status: "draft" | "ready" | "submitted" | "locked";
   expiresAt: string | null;
   createdAt: string;
+  coverPhotoKey?: string | null;
   photoCount: number;
   selectionCount: number;
   folders: FolderItem[];

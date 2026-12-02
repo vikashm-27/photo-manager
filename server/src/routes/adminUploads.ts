@@ -3,9 +3,10 @@ import { Router } from "express";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
-import { events, photos } from "../db/schema";
+import { events, photoFaces, photos } from "../db/schema";
 import { requireAdmin } from "../middleware/requireAdmin";
 import {
+  createPresignedGetUrl,
   createPresignedPutUrl,
   deleteR2Object,
   isR2Configured,
@@ -240,6 +241,113 @@ router.delete("/:id/photos/:photoId", async (req, res) => {
   ]);
 
   res.json({ ok: true });
+});
+
+const facesBatchSchema = z.object({
+  entries: z
+    .array(
+      z.object({
+        photoId: z.string().uuid(),
+        descriptors: z.array(z.array(z.number()).length(512)).max(30),
+      })
+    )
+    .max(50),
+});
+
+router.post("/:id/faces", async (req, res) => {
+  const eventId = String(req.params.id);
+  const parsed = facesBatchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid face descriptors payload" });
+    return;
+  }
+
+  const rows: Array<{ eventId: string; photoId: string; descriptor: number[] }> = [];
+  for (const entry of parsed.data.entries) {
+    await db
+      .delete(photoFaces)
+      .where(and(eq(photoFaces.eventId, eventId), eq(photoFaces.photoId, entry.photoId)));
+    for (const descVec of entry.descriptors) {
+      rows.push({ eventId, photoId: entry.photoId, descriptor: descVec });
+    }
+  }
+
+  if (rows.length > 0) {
+    await db.insert(photoFaces).values(rows);
+  }
+
+  res.json({ indexedFaces: rows.length });
+});
+
+router.post("/:id/index-faces", async (req, res) => {
+  const eventId = String(req.params.id);
+  const faceServiceUrl = process.env.FACE_SERVICE_URL;
+  if (!faceServiceUrl) {
+    res.status(503).json({
+      error: "Face recognition service (FACE_SERVICE_URL) is not configured on the server",
+    });
+    return;
+  }
+
+  const eventPhotos = await db
+    .select({ id: photos.id, previewKey: photos.previewKey })
+    .from(photos)
+    .where(eq(photos.eventId, eventId));
+
+  if (eventPhotos.length === 0) {
+    res.json({ indexedPhotos: 0, indexedFaces: 0 });
+    return;
+  }
+
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (process.env.FACE_SERVICE_SECRET) {
+    headers["x-face-secret"] = process.env.FACE_SERVICE_SECRET;
+  }
+
+  const endpoint = `${faceServiceUrl.replace(/\/$/, "")}/embed-url`;
+  let indexedFaces = 0;
+  let indexedPhotos = 0;
+  const CONCURRENCY = 5;
+  let cursor = 0;
+
+  async function worker() {
+    while (cursor < eventPhotos.length) {
+      const photo = eventPhotos[cursor++];
+      try {
+        const url = await createPresignedGetUrl(photo.previewKey, 300);
+        const resp = await fetch(endpoint, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ url }),
+          signal: AbortSignal.timeout(30000),
+        });
+        if (!resp.ok) continue;
+        const data = (await resp.json()) as { descriptors: number[][] };
+        await db
+          .delete(photoFaces)
+          .where(and(eq(photoFaces.eventId, eventId), eq(photoFaces.photoId, photo.id)));
+        if (data.descriptors?.length > 0) {
+          await db.insert(photoFaces).values(
+            data.descriptors.map((descriptor) => ({
+              eventId,
+              photoId: photo.id,
+              descriptor,
+            }))
+          );
+          indexedFaces += data.descriptors.length;
+        }
+        indexedPhotos++;
+      } catch {
+        // Skip failed photo and continue batch
+      }
+    }
+  }
+
+  await Promise.all(
+    Array.from({ length: Math.min(CONCURRENCY, eventPhotos.length) }, () => worker())
+  );
+
+  res.json({ indexedPhotos, indexedFaces });
 });
 
 export default router;

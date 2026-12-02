@@ -1,4 +1,6 @@
 import crypto from "crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { Router } from "express";
 import { asc, desc, eq, and, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -13,6 +15,7 @@ import {
   generateWindowsBat,
   type ExportSelectionRow,
 } from "../lib/exporters";
+import { deleteR2Object, isR2Configured } from "../lib/r2";
 import { requireAdmin, type AuthenticatedRequest } from "../middleware/requireAdmin";
 
 const router = Router();
@@ -56,6 +59,7 @@ router.get("/", async (_req, res) => {
       clientName: events.clientName,
       eventDate: events.eventDate,
       selectionLimit: events.selectionLimit,
+      galleryPasscode: events.galleryPasscode,
       watermarkEnabled: events.watermarkEnabled,
       status: events.status,
       expiresAt: events.expiresAt,
@@ -86,6 +90,15 @@ router.get("/", async (_req, res) => {
     .from(folders)
     .orderBy(asc(folders.sortOrder), asc(folders.createdAt));
 
+  const coverPhotos = await db
+    .selectDistinctOn([photos.eventId], {
+      eventId: photos.eventId,
+      previewKey: photos.previewKey,
+    })
+    .from(photos)
+    .orderBy(photos.eventId, asc(photos.createdAt));
+
+  const coverMap = new Map(coverPhotos.map((r) => [r.eventId, r.previewKey]));
   const photoMap = new Map(photoCounts.map((r) => [r.eventId, r.count]));
   const selectionMap = new Map(selectionCounts.map((r) => [r.eventId, r.count]));
   const folderMap = new Map<string, typeof allFolders>();
@@ -99,6 +112,7 @@ router.get("/", async (_req, res) => {
   res.json({
     events: allEvents.map((ev) => ({
       ...ev,
+      coverPhotoKey: coverMap.get(ev.id) ?? null,
       photoCount: photoMap.get(ev.id) ?? 0,
       selectionCount: selectionMap.get(ev.id) ?? 0,
       folders: folderMap.get(ev.id) ?? [],
@@ -126,6 +140,7 @@ router.post("/", async (req: AuthenticatedRequest, res) => {
       eventDate: data.eventDate?.trim() || null,
       selectionLimit: data.selectionLimit,
       passwordHash,
+      galleryPasscode: data.password,
       status: "draft",
       expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
       createdBy: req.user?.id ?? null,
@@ -137,6 +152,7 @@ router.post("/", async (req: AuthenticatedRequest, res) => {
       clientName: events.clientName,
       eventDate: events.eventDate,
       selectionLimit: events.selectionLimit,
+      galleryPasscode: events.galleryPasscode,
       watermarkEnabled: events.watermarkEnabled,
       status: events.status,
       expiresAt: events.expiresAt,
@@ -181,6 +197,7 @@ router.get("/:id", async (req, res) => {
       clientName: events.clientName,
       eventDate: events.eventDate,
       selectionLimit: events.selectionLimit,
+      galleryPasscode: events.galleryPasscode,
       watermarkEnabled: events.watermarkEnabled,
       status: events.status,
       expiresAt: events.expiresAt,
@@ -242,6 +259,7 @@ router.patch("/:id", async (req, res) => {
   }
   if (data.password !== undefined) {
     updates.passwordHash = await hashPassword(data.password);
+    updates.galleryPasscode = data.password;
   }
 
   const [updated] = await db
@@ -255,6 +273,7 @@ router.patch("/:id", async (req, res) => {
       clientName: events.clientName,
       eventDate: events.eventDate,
       selectionLimit: events.selectionLimit,
+      galleryPasscode: events.galleryPasscode,
       watermarkEnabled: events.watermarkEnabled,
       status: events.status,
       expiresAt: events.expiresAt,
@@ -268,6 +287,45 @@ router.patch("/:id", async (req, res) => {
   }
 
   res.json({ event: updated });
+});
+
+router.delete("/:id", async (req, res) => {
+  const eventId = String(req.params.id);
+
+  // Retrieve photo keys so we can clean up stored assets
+  const eventPhotos = await db
+    .select({ thumbKey: photos.thumbKey, previewKey: photos.previewKey })
+    .from(photos)
+    .where(eq(photos.eventId, eventId));
+
+  const [deleted] = await db
+    .delete(events)
+    .where(eq(events.id, eventId))
+    .returning({ id: events.id, name: events.name });
+
+  if (!deleted) {
+    res.status(404).json({ error: "Event not found" });
+    return;
+  }
+
+  // Remove local-media directory if present
+  try {
+    const localDir = path.resolve(process.cwd(), "local-media", "events", eventId);
+    if (fs.existsSync(localDir)) {
+      fs.rmSync(localDir, { recursive: true, force: true });
+    }
+  } catch (err) {
+    console.error("Failed to delete local-media folder:", err);
+  }
+
+  // Clean up R2 objects if configured
+  if (eventPhotos.length > 0 && isR2Configured()) {
+    Promise.allSettled(
+      eventPhotos.flatMap((p) => [deleteR2Object(p.thumbKey), deleteR2Object(p.previewKey)])
+    ).catch(() => undefined);
+  }
+
+  res.json({ ok: true, deleted });
 });
 
 router.post("/:id/folders", async (req, res) => {

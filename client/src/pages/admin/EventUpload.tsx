@@ -1,7 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { decode } from "blurhash";
-import { ArrowLeft, FolderPlus, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  ExternalLink,
+  FolderOpen,
+  FolderPlus,
+  Heart,
+  Image as ImageIcon,
+  QrCode,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import QrCardModal from "../../components/admin/QrCardModal";
 import {
   apiFetch,
   ApiError,
@@ -11,7 +23,15 @@ import {
 } from "../../lib/api";
 import BulkUploader from "../../components/admin/BulkUploader";
 
-function BlurHashCanvas({ hash, width, height }: { hash: string; width: number; height: number }) {
+function BlurHashCanvas({
+  hash,
+  width,
+  height,
+}: {
+  hash: string;
+  width: number;
+  height: number;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -48,7 +68,39 @@ export default function EventUpload() {
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
   const [newFolderName, setNewFolderName] = useState("");
+  const [addingFolder, setAddingFolder] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [faceIndexing, setFaceIndexing] = useState<{
+    running: boolean;
+    done: number;
+    total: number;
+    facesFound: number;
+  } | null>(null);
+
+  async function handleIndexFaces() {
+    if (!id || photos.length === 0 || faceIndexing?.running) return;
+    setFaceIndexing({ running: true, done: 0, total: photos.length, facesFound: 0 });
+    try {
+      const res = await apiFetch<{ indexedPhotos: number; indexedFaces: number }>(
+        `/admin/events/${id}/index-faces`,
+        { method: "POST" }
+      );
+      setFaceIndexing({
+        running: false,
+        done: res.indexedPhotos,
+        total: photos.length,
+        facesFound: res.indexedFaces,
+      });
+    } catch {
+      setFaceIndexing({
+        running: false,
+        done: 0,
+        total: photos.length,
+        facesFound: 0,
+      });
+    }
+  }
 
   const loadPhotos = useCallback(
     async (folderId: string | null) => {
@@ -85,13 +137,18 @@ export default function EventUpload() {
   }, [activeFolderId, loadPhotos]);
 
   async function handleAddFolder() {
-    if (!id || !newFolderName.trim()) return;
-    await apiFetch(`/admin/events/${id}/folders`, {
-      method: "POST",
-      body: JSON.stringify({ name: newFolderName.trim() }),
-    });
-    setNewFolderName("");
-    await loadEvent();
+    if (!id || !newFolderName.trim() || addingFolder) return;
+    setAddingFolder(true);
+    try {
+      await apiFetch(`/admin/events/${id}/folders`, {
+        method: "POST",
+        body: JSON.stringify({ name: newFolderName.trim() }),
+      });
+      setNewFolderName("");
+      await loadEvent();
+    } finally {
+      setAddingFolder(false);
+    }
   }
 
   async function handleDeletePhoto(photoId: string) {
@@ -107,52 +164,91 @@ export default function EventUpload() {
 
   if (loading || !event) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-sm text-stone-400">
-        Loading event...
+      <div className="min-h-screen bg-alabaster flex items-center justify-center text-sm text-stone">
+        Loading event workspace...
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#FAF9F6]">
-      <header className="bg-white/90 backdrop-blur-md border-b border-stone-200/80 sticky top-0 z-20">
-        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-4">
+    <div className="min-h-screen bg-alabaster text-ink">
+      {/* Top Studio Header */}
+      <header className="bg-alabaster/90 backdrop-blur-md border-b border-hairline sticky top-0 z-30">
+        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
             <Link
               to="/admin"
-              className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-900 hover:bg-stone-100 transition-colors"
+              className="p-2 rounded-sm text-stone hover:text-ink hover:bg-bone border border-transparent hover:border-hairline transition-colors shrink-0"
+              title="Back to Events"
             >
               <ArrowLeft className="w-4 h-4" />
             </Link>
-            <div>
-              <h1 className="font-serif text-xl text-zinc-900 leading-tight">
-                {event.name}
-              </h1>
-              <p className="text-xs text-zinc-500 tabular-nums">
-                {event.clientName} &bull; {event.photoCount} photos &bull; Limit {event.selectionLimit}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2.5">
+                <h1 className="font-serif text-lg sm:text-xl text-ink truncate">
+                  {event.name}
+                </h1>
+                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-[10px] font-mono uppercase tracking-wider bg-sage/10 text-sage border border-sage/25">
+                  <CheckCircle2 className="w-2.5 h-2.5" />
+                  {event.status}
+                </span>
+              </div>
+              <p className="text-xs text-stone tabular-nums truncate">
+                {event.clientName} &bull;{" "}
+                <span className="text-ink font-medium">{event.photoCount}</span> photos
+                &bull; Limit{" "}
+                <span className="text-ink font-medium">{event.selectionLimit}</span>
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleIndexFaces()}
+              disabled={Boolean(faceIndexing?.running) || photos.length === 0 || !MEDIA_BASE}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-hairline bg-bone/60 hover:border-ink/40 rounded-sm text-xs font-medium text-ink disabled:opacity-40 transition-colors cursor-pointer"
+              title="Scan photos in browser for guest Face Search"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-bronze" />
+              <span>
+                {faceIndexing?.running
+                  ? `Indexing ${faceIndexing.done}/${faceIndexing.total}...`
+                  : faceIndexing
+                    ? `Indexed (${faceIndexing.facesFound} faces)`
+                    : "Index Faces"}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowQrModal(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-hairline bg-bone/60 hover:border-ink/40 rounded-sm text-xs font-medium text-ink transition-colors cursor-pointer"
+              title="Table QR Standee"
+            >
+              <QrCode className="w-3.5 h-3.5 text-bronze" />
+              <span className="hidden sm:inline">Table QR</span>
+            </button>
             <Link
               to={`/admin/events/${event.id}/selections`}
-              className="px-3.5 py-1.5 border border-stone-200 bg-white rounded-full text-xs font-medium text-zinc-700 hover:border-zinc-400 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-hairline bg-bone/60 hover:border-ink/40 rounded-sm text-xs font-medium text-ink transition-colors"
             >
-              Selections ({event.selectionCount})
+              <Heart className="w-3.5 h-3.5 text-bronze" />
+              <span>Selections ({event.selectionCount})</span>
             </Link>
             <Link
               to={`/g/${event.slug}`}
               target="_blank"
-              className="text-xs text-zinc-600 bg-stone-100 hover:bg-stone-200 px-3 py-1.5 rounded-full transition-colors"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-alabaster bg-ink hover:bg-ink/90 px-4 py-2 rounded-sm transition-colors"
             >
-              Preview Gallery
+              <span>Preview Gallery</span>
+              <ExternalLink className="w-3.5 h-3.5" />
             </Link>
           </div>
         </div>
       </header>
 
       <main className="max-w-6xl mx-auto px-6 py-8 space-y-8">
+        {/* Bulk Uploader Card */}
         <BulkUploader
           eventId={event.id}
           folders={event.folders}
@@ -164,28 +260,31 @@ export default function EventUpload() {
           }}
         />
 
-        {/* Ceremony Folder Tabs + Photo Grid */}
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-4">
+        {/* Ceremony Folder Tabs + Uploaded Photo Grid */}
+        <section className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-4 pb-3 border-b border-hairline">
             <div className="flex flex-wrap items-center gap-2">
               <button
+                type="button"
                 onClick={() => setActiveFolderId(null)}
-                className={`px-3 py-1.5 text-xs rounded-full border transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-sm border transition-all cursor-pointer ${
                   activeFolderId === null
-                    ? "bg-stone-900 text-white border-stone-900"
-                    : "bg-white text-stone-600 border-stone-200 hover:border-stone-400"
+                    ? "bg-ink text-alabaster border-ink"
+                    : "bg-alabaster text-stone border-hairline hover:border-ink/40 hover:text-ink"
                 }`}
               >
-                All Photos
+                <FolderOpen className="w-3.5 h-3.5" />
+                <span>All Photos</span>
               </button>
               {event.folders.map((folder) => (
                 <button
                   key={folder.id}
+                  type="button"
                   onClick={() => setActiveFolderId(folder.id)}
-                  className={`px-3 py-1.5 text-xs rounded-full border transition-colors cursor-pointer ${
+                  className={`px-3.5 py-1.5 text-xs font-medium rounded-sm border transition-all cursor-pointer ${
                     activeFolderId === folder.id
-                      ? "bg-stone-900 text-white border-stone-900"
-                      : "bg-white text-stone-600 border-stone-200 hover:border-stone-400"
+                      ? "bg-ink text-alabaster border-ink"
+                      : "bg-alabaster text-stone border-hairline hover:border-ink/40 hover:text-ink"
                   }`}
                 >
                   {folder.name}
@@ -198,31 +297,45 @@ export default function EventUpload() {
                 type="text"
                 value={newFolderName}
                 onChange={(e) => setNewFolderName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handleAddFolder();
+                  }
+                }}
                 placeholder="New ceremony..."
-                className="text-xs px-2.5 py-1.5 border border-stone-200 rounded bg-white focus:outline-none focus:border-stone-700"
+                className="text-xs px-3 py-1.5 border border-hairline rounded-sm bg-alabaster text-ink placeholder:text-stone/60 focus:outline-none focus:border-ink transition-colors"
               />
               <button
                 type="button"
                 onClick={handleAddFolder}
-                className="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-stone-200 rounded text-xs text-stone-700 hover:border-stone-400 cursor-pointer"
+                disabled={addingFolder || !newFolderName.trim()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-bone border border-hairline rounded-sm text-xs font-medium text-ink hover:border-ink/40 disabled:opacity-40 transition-all cursor-pointer"
               >
-                <FolderPlus className="w-3.5 h-3.5" /> Add
+                <FolderPlus className="w-3.5 h-3.5 text-bronze" />
+                <span>Add</span>
               </button>
             </div>
           </div>
 
           {photos.length === 0 ? (
-            <div className="bg-white border border-stone-200 rounded-lg py-16 text-center text-sm text-stone-400">
-              No photos in this folder yet.
+            <div className="bg-bone/40 border border-hairline rounded-sm py-20 px-6 text-center space-y-2.5">
+              <div className="w-11 h-11 rounded-sm bg-alabaster border border-hairline flex items-center justify-center mx-auto text-stone">
+                <ImageIcon className="w-5 h-5" />
+              </div>
+              <p className="font-serif text-lg text-ink">No photos in this folder yet</p>
+              <p className="text-xs text-stone max-w-sm mx-auto">
+                Drag and drop JPEG, PNG, or WebP files above to start processing.
+              </p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
               {photos.map((photo) => (
                 <div
                   key={photo.id}
-                  className="group relative bg-stone-100 border border-stone-200 rounded overflow-hidden"
+                  className="group relative bg-alabaster border border-hairline rounded-sm overflow-hidden hover:border-ink/35 transition-all"
                 >
-                  <div className="aspect-[4/3] relative overflow-hidden">
+                  <div className="aspect-[4/3] relative overflow-hidden bg-bone">
                     <BlurHashCanvas
                       hash={photo.blurhash}
                       width={photo.width}
@@ -243,20 +356,31 @@ export default function EventUpload() {
                       type="button"
                       onClick={() => handleDeletePhoto(photo.id)}
                       title="Delete photo"
-                      className="opacity-0 group-hover:opacity-100 absolute top-2 right-2 p-1.5 bg-stone-900/75 text-white rounded hover:bg-red-600 transition-all cursor-pointer"
+                      className="opacity-0 group-hover:opacity-100 absolute top-2 right-2 p-1.5 bg-ink/80 backdrop-blur text-alabaster rounded-sm hover:bg-red-700 transition-all cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                  <div className="px-2.5 py-1.5 bg-white text-[11px] text-stone-600 truncate">
-                    {photo.originalFilename}
+                  <div className="px-3 py-2 bg-alabaster border-t border-hairline flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-mono text-stone truncate">
+                      {photo.originalFilename}
+                    </span>
                   </div>
                 </div>
               ))}
             </div>
           )}
-        </div>
+        </section>
       </main>
+
+      {showQrModal && (
+        <QrCardModal
+          eventName={event.name}
+          clientName={event.clientName}
+          slug={event.slug}
+          onClose={() => setShowQrModal(false)}
+        />
+      )}
     </div>
   );
 }

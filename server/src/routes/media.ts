@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { Readable } from "node:stream";
 import { Router } from "express";
 import {
@@ -44,12 +46,30 @@ router.get("/events/:eventId/:folderType/:filename", async (req, res) => {
     return;
   }
 
+  const objectKey = `events/${eventId}/${folderType}/${filename}`;
+
+  // Serve from local-media directory if present (useful for local sample/test events)
+  const localPath = path.resolve(process.cwd(), "local-media", objectKey);
+  if (fs.existsSync(localPath)) {
+    const ext = path.extname(localPath).toLowerCase();
+    res.setHeader(
+      "Content-Type",
+      ext === ".jpg" || ext === ".jpeg"
+        ? "image/jpeg"
+        : ext === ".png"
+          ? "image/png"
+          : "image/webp"
+    );
+    res.setHeader("Cache-Control", "private, max-age=3600");
+    fs.createReadStream(localPath).pipe(res);
+    return;
+  }
+
   if (!isR2Configured()) {
     res.status(503).send("R2 not configured");
     return;
   }
 
-  const objectKey = `events/${eventId}/${folderType}/${filename}`;
   try {
     const obj = await getR2Object(objectKey);
     if (!obj.Body) {

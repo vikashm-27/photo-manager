@@ -11,9 +11,11 @@
   },
   "dependencies": {
     "@tanstack/react-virtual": "^3.14.28",
+    "@vladmandic/face-api": "^1.7.15",
     "blurhash": "^2.0.5",
     "heic2any": "^0.0.4",
     "lucide-react": "^1.81.0",
+    "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7"
@@ -21,6 +23,7 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.6",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",

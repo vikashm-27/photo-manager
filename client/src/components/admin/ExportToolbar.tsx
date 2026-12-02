@@ -30,14 +30,18 @@ export default function ExportToolbar({
   }
 
   return (
-    <div className="bg-white border border-stone-200/90 rounded-xl p-5 shadow-2xs">
+    <div className="bg-bone/50 border border-hairline rounded-sm p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="font-serif text-lg text-zinc-900">
-            1-Click Album Editor Export
+          <h2 className="font-serif text-lg text-ink tracking-tight">
+            One-Click Album Editor Export
           </h2>
-          <p className="text-xs text-zinc-500 mt-0.5">
-            For auto-copy scripts, download <code>selected.txt</code> and place it in the same folder as the script.
+          <p className="text-xs text-stone mt-0.5">
+            Download{" "}
+            <code className="px-1.5 py-0.5 rounded-sm bg-alabaster border border-hairline text-bronze font-mono text-[11px]">
+              selected.txt
+            </code>{" "}
+            and place it in the same folder as the copy script.
           </p>
         </div>
 
@@ -46,9 +50,9 @@ export default function ExportToolbar({
             type="button"
             disabled={totalSelected === 0}
             onClick={() => triggerDownload("txt")}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 border border-stone-200 rounded-full text-xs font-medium text-zinc-700 hover:border-zinc-400 disabled:opacity-40 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-hairline bg-alabaster rounded-sm text-xs font-medium text-ink hover:border-ink/40 disabled:opacity-40 transition-colors cursor-pointer"
           >
-            <FileText className="w-3.5 h-3.5" />
+            <FileText className="w-3.5 h-3.5 text-stone" />
             selected.txt
           </button>
 
@@ -56,9 +60,9 @@ export default function ExportToolbar({
             type="button"
             disabled={totalSelected === 0}
             onClick={() => triggerDownload("csv")}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 border border-stone-200 rounded-full text-xs font-medium text-zinc-700 hover:border-zinc-400 disabled:opacity-40 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-hairline bg-alabaster rounded-sm text-xs font-medium text-ink hover:border-ink/40 disabled:opacity-40 transition-colors cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="w-3.5 h-3.5 text-stone" />
             CSV (with comments)
           </button>
 
@@ -66,16 +70,16 @@ export default function ExportToolbar({
             type="button"
             disabled={totalSelected === 0}
             onClick={handleCopyLightroom}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 border border-stone-200 rounded-full text-xs font-medium text-zinc-700 hover:border-zinc-400 disabled:opacity-40 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-hairline bg-alabaster rounded-sm text-xs font-medium text-ink hover:border-ink/40 disabled:opacity-40 transition-colors cursor-pointer"
           >
             {copiedLr ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-600" />
-                Copied Lightroom Filter
+                <Check className="w-3.5 h-3.5 text-sage" />
+                <span className="text-sage">Copied Lightroom Filter</span>
               </>
             ) : (
               <>
-                <Copy className="w-3.5 h-3.5" />
+                <Copy className="w-3.5 h-3.5 text-stone" />
                 Copy Lightroom Filter
               </>
             )}
@@ -85,7 +89,7 @@ export default function ExportToolbar({
             type="button"
             disabled={totalSelected === 0}
             onClick={() => triggerDownload("bat")}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-zinc-900 text-white rounded-full text-xs font-medium hover:bg-zinc-800 disabled:opacity-40 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-ink text-alabaster rounded-sm text-xs font-medium hover:bg-ink/90 disabled:opacity-40 transition-colors cursor-pointer"
           >
             <Terminal className="w-3.5 h-3.5" />
             Windows .bat
@@ -95,7 +99,7 @@ export default function ExportToolbar({
             type="button"
             disabled={totalSelected === 0}
             onClick={() => triggerDownload("command")}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-zinc-900 text-white rounded-full text-xs font-medium hover:bg-zinc-800 disabled:opacity-40 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-bronze text-alabaster rounded-sm text-xs font-medium hover:bg-bronze/90 disabled:opacity-40 transition-colors cursor-pointer"
           >
             <Terminal className="w-3.5 h-3.5" />
             Mac .command

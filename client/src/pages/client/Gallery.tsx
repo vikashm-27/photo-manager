@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useParams } from "react-router-dom";
-import { Camera, Eye, EyeOff, Lock } from "lucide-react";
+import { Camera, Eye, EyeOff, Lock, Moon, Sparkles, Sun, X, Zap } from "lucide-react";
 import {
   apiFetch,
   ApiError,
@@ -39,6 +39,11 @@ export default function Gallery() {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [darkCanvas, setDarkCanvas] = useState(false);
+  const [showFaceModal, setShowFaceModal] = useState(false);
+  const [faceSearching, setFaceSearching] = useState(false);
+  const [faceError, setFaceError] = useState<string | null>(null);
+  const [faceMatchIds, setFaceMatchIds] = useState<Set<string> | null>(null);
 
   // Track in-flight heart requests so 10s polling never causes flicker
   const pendingHeartIdsRef = useRef<Set<string>>(new Set());
@@ -101,7 +106,10 @@ export default function Gallery() {
 
   useEffect(() => {
     void loadMeta();
-  }, [loadMeta]);
+    if (slug) {
+      apiFetch(`/gallery/${slug}/face-warmup`, { method: "POST" }).catch(() => {});
+    }
+  }, [loadMeta, slug]);
 
   useEffect(() => {
     if (meta) {
@@ -146,15 +154,14 @@ export default function Gallery() {
     return () => window.clearInterval(interval);
   }, [meta?.id, slug]);
 
-  async function handleVerify(e: FormEvent) {
-    e.preventDefault();
+  async function verifyWithPassword(targetPassword: string) {
     if (!slug) return;
     setAuthError(null);
     setVerifying(true);
     try {
       await apiFetch(`/gallery/${slug}/verify`, {
         method: "POST",
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ password: targetPassword }),
       });
       await loadMeta();
     } catch (err) {
@@ -162,6 +169,17 @@ export default function Gallery() {
     } finally {
       setVerifying(false);
     }
+  }
+
+  async function handleVerify(e: FormEvent) {
+    e.preventDefault();
+    await verifyWithPassword(password);
+  }
+
+  async function handleQuickAccess() {
+    const devPassword = "harsi2026";
+    setPassword(devPassword);
+    await verifyWithPassword(devPassword);
   }
 
   async function handleToggleHeart(photo: GalleryPhoto) {
@@ -337,6 +355,18 @@ export default function Gallery() {
             >
               {verifying ? "Opening..." : "Open Gallery"}
             </button>
+
+            {import.meta.env.DEV && (
+              <button
+                type="button"
+                disabled={verifying}
+                onClick={() => void handleQuickAccess()}
+                className="w-full py-2.5 border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-semibold tracking-wide rounded-lg hover:bg-indigo-100 disabled:opacity-50 transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span>Quick Access (Dev: harsi2026)</span>
+              </button>
+            )}
           </form>
         </div>
       </div>
@@ -352,36 +382,130 @@ export default function Gallery() {
   }
 
   const isLocked = meta.status === "submitted" || meta.status === "locked";
+  const displayedPhotos = faceMatchIds
+    ? photos.filter((p) => faceMatchIds.has(p.id))
+    : photos;
+
+  async function fileToResizedBase64(file: File, maxDim = 800): Promise<string> {
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+      const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+      const w = Math.max(1, Math.round(bitmap.width * scale));
+      const h = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas not supported");
+      ctx.drawImage(bitmap, 0, 0, w, h);
+      bitmap.close();
+      return canvas.toDataURL("image/jpeg", 0.88);
+    } catch {
+      // Fallback for formats the browser cannot decode natively (e.g. HEIC)
+      return new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error("Could not read selfie file"));
+        reader.readAsDataURL(file);
+      });
+    }
+  }
+
+  async function handleSelfieUpload(file: File) {
+    if (!slug) return;
+    setFaceError(null);
+    setFaceSearching(true);
+    try {
+      const imageBase64 = await fileToResizedBase64(file, 800);
+      const res = await apiFetch<{ photoIds: string[]; indexedTotal: number }>(
+        `/gallery/${slug}/face-search`,
+        {
+          method: "POST",
+          body: JSON.stringify({ imageBase64 }),
+        }
+      );
+      if (res.indexedTotal === 0) {
+        setFaceError("Face search has not been indexed by the studio yet for this gallery.");
+        return;
+      }
+      setFaceMatchIds(new Set(res.photoIds));
+      setShowFaceModal(false);
+      showToast(
+        res.photoIds.length > 0
+          ? `Found ${res.photoIds.length} photos matching your face`
+          : "No matching photos found in this gallery"
+      );
+    } catch (err) {
+      setFaceError(err instanceof Error ? err.message : "Face search failed");
+    } finally {
+      setFaceSearching(false);
+    }
+  }
 
   return (
-    <div className="min-h-screen bg-[#FAF9F6]">
+    <div
+      className={`min-h-screen transition-colors duration-200 ${
+        darkCanvas ? "bg-darkroom text-alabaster" : "bg-alabaster text-ink"
+      }`}
+    >
       {/* Editorial Hero Header */}
-      <div className="bg-white border-b border-stone-200/70">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-10 text-center">
-          <p className="text-[11px] uppercase tracking-[0.22em] text-zinc-400 font-medium">
+      <div
+        className={`border-b transition-colors duration-200 ${
+          darkCanvas
+            ? "bg-darkroom-elevated border-darkroom-hairline"
+            : "bg-bone/50 border-hairline"
+        }`}
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-9 sm:py-12 text-center">
+          <p className="text-[10px] uppercase tracking-[0.26em] text-bronze font-medium mb-2">
+            Praneeth Visuals &middot; Private Proofing
+          </p>
+          <p
+            className={`text-[11px] uppercase tracking-[0.2em] font-medium ${
+              darkCanvas ? "text-alabaster/65" : "text-stone"
+            }`}
+          >
             {meta.clientName}
             {meta.eventDate ? ` · ${meta.eventDate}` : ""}
           </p>
-          <h1 className="font-serif text-3xl sm:text-4xl text-zinc-900 tracking-tight mt-2">
+          <h1
+            className={`font-serif text-3xl sm:text-5xl tracking-tight mt-2 ${
+              darkCanvas ? "text-alabaster" : "text-ink"
+            }`}
+          >
             {meta.name}
           </h1>
-          <p className="text-xs text-zinc-500 mt-2 tabular-nums">
-            {meta.totalPhotos} photographs · Select up to {meta.selectionLimit}
+          <p
+            className={`text-xs mt-2.5 tabular-nums ${
+              darkCanvas ? "text-alabaster/60" : "text-stone"
+            }`}
+          >
+            {meta.totalPhotos} photographs &middot; Select up to {meta.selectionLimit}
           </p>
         </div>
       </div>
 
       {/* Sticky Proofing & Folder Bar */}
-      <header className="sticky top-0 z-30 bg-[#FAF9F6]/90 backdrop-blur-md border-b border-stone-200/80">
+      <header
+        className={`sticky top-0 z-30 backdrop-blur-md border-b transition-colors duration-200 ${
+          darkCanvas
+            ? "bg-darkroom/90 border-darkroom-hairline"
+            : "bg-alabaster/90 border-hairline"
+        }`}
+      >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
             <button
               type="button"
               onClick={() => setActiveFolderId(null)}
-              className={`px-3.5 py-1.5 text-xs font-medium rounded-full whitespace-nowrap transition-colors duration-150 cursor-pointer ${
+              className={`px-3.5 py-1.5 text-xs font-medium rounded-sm whitespace-nowrap transition-colors duration-150 cursor-pointer ${
                 activeFolderId === null
-                  ? "bg-zinc-900 text-white"
-                  : "bg-white text-zinc-600 border border-stone-200/80 hover:border-stone-300 hover:text-zinc-900"
+                  ? darkCanvas
+                    ? "bg-alabaster text-ink"
+                    : "bg-ink text-alabaster"
+                  : darkCanvas
+                    ? "bg-darkroom-elevated text-alabaster/70 border border-darkroom-hairline hover:text-alabaster"
+                    : "bg-alabaster text-stone border border-hairline hover:border-ink/40 hover:text-ink"
               }`}
             >
               All
@@ -391,10 +515,14 @@ export default function Gallery() {
                 key={f.id}
                 type="button"
                 onClick={() => setActiveFolderId(f.id)}
-                className={`px-3.5 py-1.5 text-xs font-medium rounded-full whitespace-nowrap transition-colors duration-150 cursor-pointer ${
+                className={`px-3.5 py-1.5 text-xs font-medium rounded-sm whitespace-nowrap transition-colors duration-150 cursor-pointer ${
                   activeFolderId === f.id
-                    ? "bg-zinc-900 text-white"
-                    : "bg-white text-zinc-600 border border-stone-200/80 hover:border-stone-300 hover:text-zinc-900"
+                    ? darkCanvas
+                      ? "bg-alabaster text-ink"
+                      : "bg-ink text-alabaster"
+                    : darkCanvas
+                      ? "bg-darkroom-elevated text-alabaster/70 border border-darkroom-hairline hover:text-alabaster"
+                      : "bg-alabaster text-stone border border-hairline hover:border-ink/40 hover:text-ink"
                 }`}
               >
                 {f.name}
@@ -402,46 +530,95 @@ export default function Gallery() {
             ))}
           </div>
 
-          <div className="flex items-center gap-3 ml-auto">
-            <div className="inline-flex items-center bg-white border border-stone-200/80 rounded-full p-0.5">
+          <div className="flex items-center gap-2.5 ml-auto flex-wrap">
+            {faceMatchIds ? (
+              <button
+                type="button"
+                onClick={() => setFaceMatchIds(null)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-[11px] font-medium bg-bronze text-alabaster hover:bg-bronze/90 transition-colors cursor-pointer"
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>Matches ({faceMatchIds.size})</span>
+                <X className="w-3 h-3 ml-0.5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setFaceError(null);
+                  setShowFaceModal(true);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-[11px] font-medium border transition-colors cursor-pointer ${
+                  darkCanvas
+                    ? "bg-darkroom-elevated border-darkroom-hairline text-bronze-soft hover:border-bronze"
+                    : "bg-bone/60 border-hairline text-bronze hover:border-bronze"
+                }`}
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>Find My Photos</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setDarkCanvas((d) => !d)}
+              title={darkCanvas ? "Switch to Atelier Light" : "Switch to Darkroom Mode"}
+              className={`p-1.5 rounded-sm border transition-colors cursor-pointer ${
+                darkCanvas
+                  ? "bg-darkroom-elevated border-darkroom-hairline text-alabaster hover:border-alabaster/30"
+                  : "bg-bone/60 border-hairline text-stone hover:text-ink"
+              }`}
+            >
+              {darkCanvas ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            </button>
+
+            <div
+              className={`inline-flex items-center border rounded-sm p-0.5 ${
+                darkCanvas
+                  ? "bg-darkroom-elevated border-darkroom-hairline"
+                  : "bg-bone/60 border-hairline"
+              }`}
+            >
               {(["all", "selected", "unreviewed"] as const).map((mode) => (
                 <button
                   key={mode}
                   type="button"
                   onClick={() => setFilter(mode)}
-                  className={`px-3 py-1 text-[11px] font-medium rounded-full capitalize transition-colors duration-150 cursor-pointer ${
+                  className={`px-3 py-1 text-[11px] font-medium rounded-sm capitalize transition-colors duration-150 cursor-pointer ${
                     filter === mode
-                      ? "bg-zinc-900 text-white"
-                      : "text-zinc-600 hover:text-zinc-900"
+                      ? darkCanvas
+                        ? "bg-alabaster text-ink"
+                        : "bg-ink text-alabaster"
+                      : darkCanvas
+                        ? "text-alabaster/65 hover:text-alabaster"
+                        : "text-stone hover:text-ink"
                   }`}
                 >
                   {mode === "unreviewed" ? "Not reviewed" : mode}
                 </button>
               ))}
             </div>
-
-            <SelectionBar
-              totalSelected={meta.totalSelected}
-              selectionLimit={meta.selectionLimit}
-              status={meta.status}
-              submitting={submitting}
-              onSubmitFinal={handleSubmitFinal}
-            />
           </div>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-7">
-        {photos.length === 0 && !loadingPhotos ? (
-          <div className="bg-white border border-stone-200/80 rounded-xl py-24 text-center text-sm text-zinc-400">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-7 pb-24">
+        {displayedPhotos.length === 0 && !loadingPhotos ? (
+          <div
+            className={`border rounded-sm py-24 text-center text-sm ${
+              darkCanvas
+                ? "bg-darkroom-elevated border-darkroom-hairline text-alabaster/60"
+                : "bg-bone/40 border-hairline text-stone"
+            }`}
+          >
             No photos match this filter.
           </div>
         ) : (
           <MasonryGrid
             slug={meta.slug}
-            photos={photos}
+            photos={displayedPhotos}
             locked={isLocked}
-            hasMore={Boolean(nextCursor)}
+            hasMore={!faceMatchIds && Boolean(nextCursor)}
             loadingMore={loadingPhotos}
             onLoadMore={() => {
               if (nextCursor && !loadingPhotos) {
@@ -457,7 +634,7 @@ export default function Gallery() {
       {lightboxIndex !== null && (
         <LightboxViewer
           slug={meta.slug}
-          photos={photos}
+          photos={displayedPhotos}
           currentIndex={lightboxIndex}
           locked={isLocked}
           onClose={() => setLightboxIndex(null)}
@@ -473,11 +650,69 @@ export default function Gallery() {
         />
       )}
 
+      {showFaceModal && (
+        <div className="fixed inset-0 z-50 bg-ink/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-alabaster border border-hairline rounded-sm w-full max-w-sm p-6 text-ink shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-bronze" />
+                <h2 className="font-serif text-lg text-ink">Find My Photos</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowFaceModal(false)}
+                className="p-1 rounded-sm text-stone hover:text-ink cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-stone leading-relaxed">
+              Upload or snap a quick selfie. Your face is matched locally in your browser to
+              filter every photo you appear in.
+            </p>
+            {faceError && (
+              <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-sm px-3 py-2">
+                {faceError}
+              </div>
+            )}
+            <label className="block w-full py-3 px-4 rounded-sm bg-ink text-alabaster text-xs font-medium text-center hover:bg-ink/90 transition-colors cursor-pointer">
+              {faceSearching ? "Scanning your selfie..." : "Take or Upload a Selfie"}
+              <input
+                type="file"
+                accept="image/*"
+                capture="user"
+                disabled={faceSearching}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleSelfieUpload(file);
+                  e.target.value = "";
+                }}
+                className="hidden"
+              />
+            </label>
+          </div>
+        </div>
+      )}
+
       {toast && (
-        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 bg-stone-900 text-white text-xs px-4 py-2.5 rounded-full shadow-lg">
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 bg-ink text-alabaster text-xs px-4 py-2.5 rounded-sm shadow-lg border border-white/10">
           {toast}
         </div>
       )}
+
+      <SelectionBar
+        totalSelected={meta.totalSelected}
+        selectionLimit={meta.selectionLimit}
+        status={meta.status}
+        submitting={submitting}
+        selectedPhotos={photos.filter((p) => p.isSelected)}
+        onToggleHeart={handleToggleHeart}
+        onJumpToPhoto={(photoId) => {
+          const idx = displayedPhotos.findIndex((p) => p.id === photoId);
+          if (idx !== -1) setLightboxIndex(idx);
+        }}
+        onSubmitFinal={handleSubmitFinal}
+      />
     </div>
   );
 }

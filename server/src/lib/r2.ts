@@ -57,6 +57,18 @@ export async function createPresignedPutUrl(
   return getSignedUrl(client, command, { expiresIn: expiresInSeconds });
 }
 
+export async function createPresignedGetUrl(
+  key: string,
+  expiresInSeconds = 300
+): Promise<string> {
+  const client = getR2Client();
+  const command = new GetObjectCommand({
+    Bucket: getR2Bucket(),
+    Key: key,
+  });
+  return getSignedUrl(client, command, { expiresIn: expiresInSeconds });
+}
+
 export async function getR2Object(key: string) {
   const client = getR2Client();
   return client.send(

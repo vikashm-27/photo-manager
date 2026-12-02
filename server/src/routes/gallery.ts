@@ -7,6 +7,7 @@ import {
   comments,
   events,
   folders,
+  photoFaces,
   photos,
   selections,
   submissions,
@@ -472,6 +473,112 @@ router.post("/:slug/submit", requireGallerySession, async (req: GalleryRequest, 
   }
 
   res.json({ ok: true, submission });
+});
+
+router.post("/:slug/face-warmup", async (_req, res) => {
+  const faceServiceUrl = process.env.FACE_SERVICE_URL;
+  if (faceServiceUrl) {
+    fetch(`${faceServiceUrl.replace(/\/$/, "")}/warmup`, {
+      method: "GET",
+      signal: AbortSignal.timeout(5000),
+    }).catch(() => {});
+  }
+  res.json({ ok: true });
+});
+
+router.post("/:slug/face-search", requireGallerySession, async (req: GalleryRequest, res) => {
+  const eventId = req.gallery!.eventId;
+  const parsed = z
+    .object({
+      descriptor: z.array(z.number()).length(512).optional(),
+      imageBase64: z.string().min(100).optional(),
+      threshold: z.number().min(0.1).max(0.9).optional(),
+    })
+    .refine((d) => Boolean(d.descriptor || d.imageBase64), {
+      message: "Either descriptor or imageBase64 is required",
+    })
+    .safeParse(req.body);
+
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid face search payload" });
+    return;
+  }
+
+  let queryVec = parsed.data.descriptor;
+
+  if (!queryVec && parsed.data.imageBase64) {
+    const faceServiceUrl = process.env.FACE_SERVICE_URL;
+    if (!faceServiceUrl) {
+      res.status(503).json({
+        error: "Face recognition service (FACE_SERVICE_URL) is not configured on the server",
+      });
+      return;
+    }
+
+    try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (process.env.FACE_SERVICE_SECRET) {
+        headers["x-face-secret"] = process.env.FACE_SERVICE_SECRET;
+      }
+      const embedRes = await fetch(`${faceServiceUrl.replace(/\/$/, "")}/embed-selfie`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ imageBase64: parsed.data.imageBase64 }),
+        signal: AbortSignal.timeout(25000),
+      });
+      if (!embedRes.ok) {
+        const errBody = await embedRes.json().catch(() => ({}));
+        res.status(embedRes.status === 422 ? 422 : 502).json({
+          error: (errBody as { detail?: string }).detail || "No clear face detected in selfie",
+        });
+        return;
+      }
+      const embedData = (await embedRes.json()) as { descriptor: number[] };
+      queryVec = embedData.descriptor;
+    } catch {
+      res.status(502).json({ error: "Face recognition service is waking up. Please try again in a moment." });
+      return;
+    }
+  }
+
+  // Cosine similarity threshold (0.40 is ideal for AuraFace-v1 512-dim ArcFace)
+  const minSimilarity = parsed.data.threshold ?? 0.40;
+  const maxCosineDistance = 1 - minSimilarity;
+  const vecLiteral = `[${queryVec!.join(",")}]`;
+
+  const [countRow] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(photoFaces)
+    .where(eq(photoFaces.eventId, eventId));
+
+  const indexedTotal = countRow?.count ?? 0;
+  if (indexedTotal === 0) {
+    res.json({ photoIds: [], matches: [], indexedTotal: 0 });
+    return;
+  }
+
+  const rows = await db.execute(sql`
+    SELECT
+      photo_id AS "photoId",
+      MIN(descriptor <=> ${vecLiteral}::vector) AS distance
+    FROM photo_faces
+    WHERE event_id = ${eventId}
+      AND (descriptor <=> ${vecLiteral}::vector) <= ${maxCosineDistance}
+    GROUP BY photo_id
+    ORDER BY distance ASC
+    LIMIT 500
+  `);
+
+  const matches = (rows.rows as Array<{ photoId: string; distance: number }>).map((r) => ({
+    photoId: r.photoId,
+    distance: Number(r.distance),
+  }));
+
+  res.json({
+    photoIds: matches.map((m) => m.photoId),
+    matches,
+    indexedTotal,
+  });
 });
 
 export default router;
