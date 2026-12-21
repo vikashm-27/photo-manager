@@ -9,6 +9,7 @@ import adminEventsRoutes from "./routes/adminEvents";
 import adminUploadsRoutes from "./routes/adminUploads";
 import superAdminRoutes from "./routes/superAdmin";
 import galleryRoutes from "./routes/gallery";
+import mediaRoutes from "./routes/media";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -25,6 +26,7 @@ const allowedOrigins = isProd
 
 app.use(
   helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" },
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
@@ -102,6 +104,7 @@ app.use("/api/admin/events", express.json({ limit: "1mb" }), adminEventsRoutes);
 app.use("/api/admin/events", express.json({ limit: "1mb" }), adminUploadsRoutes);
 app.use("/api/super-admin", superAdminRoutes);
 app.use("/api/gallery", express.json({ limit: "1mb" }), galleryRoutes);
+app.use("/media", mediaRoutes);
 
 app.use(
   (
