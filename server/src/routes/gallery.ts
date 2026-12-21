@@ -28,11 +28,21 @@ const router = Router();
 const verifyRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
+  skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) =>
     `${ipKeyGenerator(req.ip || "unknown")}:${req.params.slug || ""}`,
   message: { error: "Too many password attempts. Please wait 15 minutes." },
+});
+
+const faceSearchRateLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(req.ip || "unknown"),
+  message: { error: "Too many face-search requests. Please wait 5 minutes." },
 });
 
 function isExpired(expiresAt: Date | null): boolean {
@@ -104,7 +114,7 @@ router.post("/:slug/verify", verifyRateLimiter, async (req, res) => {
     return;
   }
 
-  const token = await signGalleryToken({ eventId: event.id, slug: event.slug });
+  const token = await signGalleryToken({ studioId: event.studioId, eventId: event.id, slug: event.slug });
   res.cookie(
     GALLERY_COOKIE_NAME,
     token,
@@ -486,7 +496,7 @@ router.post("/:slug/face-warmup", async (_req, res) => {
   res.json({ ok: true });
 });
 
-router.post("/:slug/face-search", requireGallerySession, async (req: GalleryRequest, res) => {
+router.post("/:slug/face-search", faceSearchRateLimiter, requireGallerySession, async (req: GalleryRequest, res) => {
   const eventId = req.gallery!.eventId;
   const parsed = z
     .object({
@@ -527,9 +537,15 @@ router.post("/:slug/face-search", requireGallerySession, async (req: GalleryRequ
         signal: AbortSignal.timeout(25000),
       });
       if (!embedRes.ok) {
+        if (embedRes.status === 422) {
+          res.status(400).json({
+            error: "No face detected—please try a clearer, well-lit selfie.",
+          });
+          return;
+        }
         const errBody = await embedRes.json().catch(() => ({}));
-        res.status(embedRes.status === 422 ? 422 : 502).json({
-          error: (errBody as { detail?: string }).detail || "No clear face detected in selfie",
+        res.status(502).json({
+          error: (errBody as { detail?: string }).detail || "Face recognition failed",
         });
         return;
       }

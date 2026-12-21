@@ -1,7 +1,10 @@
 import { encode } from "blurhash";
+import { heicTo } from "heic-to/next";
 
-const ALLOWED_EXT = /\.(jpe?g|png|webp|heic|heif)$/i;
-const RAW_EXT = /\.(cr2|cr3|nef|arw|dng|raf|orf|rw2|sr2|pef)$/i;
+const ALLOWED_EXT = /\.(jpe?g|png|webp|avif|bmp|gif|heic|heif)$/i;
+const HEIC_EXT = /\.(heic|heif)$/i;
+const RAW_EXT = /\.(cr2|cr3|nef|arw|dng|raf|orf)$/i;
+const MAX_FILE_SIZE_BYTES = 60 * 1024 * 1024;
 
 export interface WorkerRequest {
   id: string;
@@ -23,47 +26,6 @@ export interface WorkerFailure {
   id: string;
   ok: false;
   error: string;
-}
-
-async function extractEmbeddedJpegFromRaw(file: File): Promise<Blob> {
-  const buffer = await file.arrayBuffer();
-  const buf = new Uint8Array(buffer);
-
-  let largest: { start: number; end: number; len: number } | null = null;
-  let maxLen = 0;
-  let idx = 0;
-
-  // Scan buffer using fast native indexOf to find the largest embedded preview JPEG
-  while ((idx = buf.indexOf(0xFF, idx)) !== -1 && idx < buf.length - 4) {
-    if (buf[idx + 1] === 0xD8 && buf[idx + 2] === 0xFF) {
-      const m = buf[idx + 3];
-      // Verify valid JPEG marker (APP0-APP15, DQT, SOF0, SOF2)
-      if ((m >= 0xE0 && m <= 0xEF) || m === 0xDB || m === 0xC0 || m === 0xC2) {
-        let eoi = idx + 1024;
-        while ((eoi = buf.indexOf(0xFF, eoi)) !== -1 && eoi < buf.length - 1) {
-          if (buf[eoi + 1] === 0xD9) {
-            const len = eoi + 2 - idx;
-            // Camera preview JPEGs are typically > 30KB
-            if (len > maxLen && len > 30000) {
-              maxLen = len;
-              largest = { start: idx, end: eoi + 2, len };
-            }
-            idx = eoi + 1;
-            break;
-          }
-          eoi++;
-        }
-      }
-    }
-    idx++;
-  }
-
-  if (!largest) {
-    throw new Error(`Could not find embedded preview in RAW file: ${file.name}`);
-  }
-
-  const jpegBytes = buf.subarray(largest.start, largest.end);
-  return new Blob([jpegBytes], { type: "image/jpeg" });
 }
 
 async function encodeCanvas(
@@ -104,16 +66,50 @@ function resizeDimensions(
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const { id, file } = event.data;
 
-  let sourceBlob: Blob | File = file;
+  if (file.size > MAX_FILE_SIZE_BYTES) {
+    const msg: WorkerFailure = {
+      id,
+      ok: false,
+      error: `File too large (${(file.size / (1024 * 1024)).toFixed(1)} MB): ${file.name}. Maximum supported size is 60 MB.`,
+    };
+    self.postMessage(msg);
+    return;
+  }
 
   if (RAW_EXT.test(file.name)) {
+    const msg: WorkerFailure = {
+      id,
+      ok: false,
+      error: "Camera RAW files are not supported—please export JPEGs for proofing.",
+    };
+    self.postMessage(msg);
+    return;
+  }
+
+  if (!ALLOWED_EXT.test(file.name)) {
+    const msg: WorkerFailure = {
+      id,
+      ok: false,
+      error: `Unsupported file format: ${file.name}`,
+    };
+    self.postMessage(msg);
+    return;
+  }
+
+  let sourceBlob: Blob | File = file;
+
+  if (HEIC_EXT.test(file.name)) {
     try {
-      sourceBlob = await extractEmbeddedJpegFromRaw(file);
+      sourceBlob = await heicTo({
+        blob: file,
+        type: "image/jpeg",
+        quality: 0.92,
+      });
     } catch (err) {
       const msg: WorkerFailure = {
         id,
         ok: false,
-        error: err instanceof Error ? err.message : `Failed to parse RAW file (${file.name})`,
+        error: err instanceof Error ? err.message : `Failed to convert HEIC file (${file.name})`,
       };
       self.postMessage(msg);
       return;
@@ -130,9 +126,13 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
 
   let bitmap: ImageBitmap | null = null;
   try {
-    bitmap = await createImageBitmap(sourceBlob, {
-      imageOrientation: "from-image",
-    });
+    try {
+      bitmap = await createImageBitmap(sourceBlob, {
+        imageOrientation: "from-image",
+      });
+    } catch {
+      throw new Error(`Unreadable or corrupt image file: ${file.name}`);
+    }
 
     const srcWidth = bitmap.width;
     const srcHeight = bitmap.height;

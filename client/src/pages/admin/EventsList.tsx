@@ -218,13 +218,13 @@ export default function EventsList() {
             <Link
               to="/"
               className="flex items-baseline gap-2"
-              title="Praneeth Visuals Home"
+              title="Vikash Studios Home"
             >
               <span className="font-serif text-xl tracking-tight text-ink">
-                Praneeth Visuals
+                Vikash Studios
               </span>
               <span className="hidden sm:inline text-[11px] uppercase tracking-[0.2em] text-stone">
-                Studio
+                Workspace
               </span>
             </Link>
           </div>
@@ -431,7 +431,7 @@ export default function EventsList() {
                           : "/studio-portrait.jpg"
                       }
                       alt={activeEv.name}
-                      className="absolute inset-0 w-full h-full object-cover"
+                      className="absolute inset-0 w-full h-full object-cover object-top"
                       onError={(e) => {
                         if (!e.currentTarget.src.endsWith("/studio-portrait.jpg")) {
                           e.currentTarget.src = "/studio-portrait.jpg";
@@ -445,15 +445,38 @@ export default function EventsList() {
                         Active Spotlight
                       </span>
                       <span
-                        className={`text-[11px] font-medium px-2.5 py-0.5 rounded-sm border capitalize bg-alabaster/95 ${STATUS_STYLES[activeEv.status]}`}
+                        className={`text-[11px] font-medium px-2.5 py-0.5 rounded-sm capitalize backdrop-blur-sm border border-black/5 ${
+                          activeEv.status === "ready"
+                            ? "bg-white/90 text-emerald-800"
+                            : `bg-alabaster/95 ${STATUS_STYLES[activeEv.status]}`
+                        }`}
                       >
                         {activeEv.status}
                       </span>
                     </div>
                     <div className="relative z-10 flex items-end justify-between gap-4 text-alabaster">
-                      <span className="font-mono text-xs bg-ink/55 backdrop-blur-xs px-2.5 py-1 rounded-sm">
-                        /g/{activeEv.slug}
-                      </span>
+                      <div className="inline-flex items-center gap-1.5">
+                        <span className="font-mono text-xs bg-ink/55 backdrop-blur-xs px-2.5 py-1 rounded-sm">
+                          /g/{activeEv.slug}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const url = `${window.location.origin}/g/${activeEv.slug}`;
+                            await navigator.clipboard.writeText(url);
+                            setCopiedId(activeEv.id);
+                            window.setTimeout(() => setCopiedId(null), 2000);
+                          }}
+                          title="Copy gallery link"
+                          className="p-1.5 rounded-sm bg-ink/55 backdrop-blur-xs text-alabaster hover:bg-ink/80 transition-colors cursor-pointer"
+                        >
+                          {copiedId === activeEv.id ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-300" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
                       <span className="font-mono text-xs bg-ink/55 backdrop-blur-xs px-2.5 py-1 rounded-sm tabular-nums">
                         {activeEv.photoCount.toLocaleString()} photos
                       </span>

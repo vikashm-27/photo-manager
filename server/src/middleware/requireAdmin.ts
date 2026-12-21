@@ -6,11 +6,13 @@ import {
 } from "../lib/auth";
 
 export interface AuthenticatedRequest extends Request {
+  studioId?: string;
   user?: {
     id: string;
+    studioId: string | null;
     email: string;
     name: string;
-    role: "admin" | "staff";
+    role: "admin" | "staff" | "super_admin";
   };
 }
 
@@ -32,8 +34,15 @@ export async function requireAdmin(
       return;
     }
 
+    if (payload.role !== "super_admin" && !payload.studioId) {
+      res.status(401).json({ error: "Studio context missing from session" });
+      return;
+    }
+
+    req.studioId = payload.studioId ?? undefined;
     req.user = {
       id: payload.sub,
+      studioId: payload.studioId ?? null,
       email: payload.email,
       name: payload.name,
       role: payload.role,

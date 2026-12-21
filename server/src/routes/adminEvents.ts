@@ -5,7 +5,7 @@ import { Router } from "express";
 import { asc, desc, eq, and, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
-import { comments, events, folders, photos, selections } from "../db/schema";
+import { comments, events, folders, photos, selections, studios } from "../db/schema";
 import { hashPassword } from "../lib/auth";
 import {
   generateCsv,
@@ -15,7 +15,7 @@ import {
   generateWindowsBat,
   type ExportSelectionRow,
 } from "../lib/exporters";
-import { deleteR2Object, isR2Configured } from "../lib/r2";
+import { createPresignedPutUrl, deleteR2Objects, isR2Configured } from "../lib/r2";
 import { requireAdmin, type AuthenticatedRequest } from "../middleware/requireAdmin";
 
 const router = Router();
@@ -128,12 +128,34 @@ router.post("/", async (req: AuthenticatedRequest, res) => {
   }
 
   const data = parsed.data;
+
+  // Enforce studio eventLimit quota
+  const [studio] = await db
+    .select({ eventLimit: studios.eventLimit })
+    .from(studios)
+    .where(eq(studios.id, req.studioId!))
+    .limit(1);
+
+  if (studio) {
+    const [countRow] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(events)
+      .where(eq(events.studioId, req.studioId!));
+    if ((countRow?.count ?? 0) >= studio.eventLimit) {
+      res.status(402).json({
+        error: `Event limit (${studio.eventLimit}) reached for your current plan. Please upgrade to create more events.`,
+      });
+      return;
+    }
+  }
+
   const passwordHash = await hashPassword(data.password);
   const slug = generateSlug(12);
 
   const [created] = await db
     .insert(events)
     .values({
+      studioId: req.studioId!,
       slug,
       name: data.name.trim(),
       clientName: data.clientName.trim(),
@@ -239,7 +261,7 @@ router.get("/:id", async (req, res) => {
   });
 });
 
-router.patch("/:id", async (req, res) => {
+router.patch("/:id", async (req: AuthenticatedRequest, res) => {
   const eventId = String(req.params.id);
   const parsed = updateEventSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -265,7 +287,7 @@ router.patch("/:id", async (req, res) => {
   const [updated] = await db
     .update(events)
     .set(updates)
-    .where(eq(events.id, eventId))
+    .where(and(eq(events.id, eventId), eq(events.studioId, req.studioId!)))
     .returning({
       id: events.id,
       slug: events.slug,
@@ -289,23 +311,38 @@ router.patch("/:id", async (req, res) => {
   res.json({ event: updated });
 });
 
-router.delete("/:id", async (req, res) => {
+router.delete("/:id", async (req: AuthenticatedRequest, res) => {
   const eventId = String(req.params.id);
 
-  // Retrieve photo keys so we can clean up stored assets
+  // Retrieve photo keys & sizes so we can clean up stored assets and decrement quota
   const eventPhotos = await db
-    .select({ thumbKey: photos.thumbKey, previewKey: photos.previewKey })
+    .select({
+      thumbKey: photos.thumbKey,
+      previewKey: photos.previewKey,
+      fileSizeBytes: photos.fileSizeBytes,
+    })
     .from(photos)
-    .where(eq(photos.eventId, eventId));
+    .where(and(eq(photos.eventId, eventId), eq(photos.studioId, req.studioId!)));
+
+  const freedBytes = eventPhotos.reduce((acc, p) => acc + (p.fileSizeBytes || 0), 0);
 
   const [deleted] = await db
     .delete(events)
-    .where(eq(events.id, eventId))
+    .where(and(eq(events.id, eventId), eq(events.studioId, req.studioId!)))
     .returning({ id: events.id, name: events.name });
 
   if (!deleted) {
     res.status(404).json({ error: "Event not found" });
     return;
+  }
+
+  if (freedBytes > 0) {
+    await db
+      .update(studios)
+      .set({
+        storageUsedBytes: sql`GREATEST(0, ${studios.storageUsedBytes} - ${freedBytes})`,
+      })
+      .where(eq(studios.id, req.studioId!));
   }
 
   // Remove local-media directory if present
@@ -320,15 +357,16 @@ router.delete("/:id", async (req, res) => {
 
   // Clean up R2 objects if configured
   if (eventPhotos.length > 0 && isR2Configured()) {
-    Promise.allSettled(
-      eventPhotos.flatMap((p) => [deleteR2Object(p.thumbKey), deleteR2Object(p.previewKey)])
-    ).catch(() => undefined);
+    const keys = eventPhotos.flatMap((p) => [p.thumbKey, p.previewKey]);
+    deleteR2Objects(keys).catch((err) =>
+      console.error("Failed to delete R2 objects:", err)
+    );
   }
 
   res.json({ ok: true, deleted });
 });
 
-router.post("/:id/folders", async (req, res) => {
+router.post("/:id/folders", async (req: AuthenticatedRequest, res) => {
   const eventId = String(req.params.id);
   const parsed = createFolderSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -339,7 +377,7 @@ router.post("/:id/folders", async (req, res) => {
   const [event] = await db
     .select({ id: events.id })
     .from(events)
-    .where(eq(events.id, eventId))
+    .where(and(eq(events.id, eventId), eq(events.studioId, req.studioId!)))
     .limit(1);
 
   if (!event) {
@@ -350,6 +388,7 @@ router.post("/:id/folders", async (req, res) => {
   const [folder] = await db
     .insert(folders)
     .values({
+      studioId: req.studioId!,
       eventId,
       name: parsed.data.name,
       sortOrder: parsed.data.sortOrder ?? 0,
@@ -495,6 +534,54 @@ router.get("/:id/export", async (req, res) => {
   res.setHeader("Content-Type", "text/plain; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="selected.txt"`);
   res.send(generateTxt(rows));
+});
+
+router.get("/studio", async (req: AuthenticatedRequest, res) => {
+  const [studio] = await db
+    .select()
+    .from(studios)
+    .where(eq(studios.id, req.studioId!))
+    .limit(1);
+
+  if (!studio) {
+    res.status(404).json({ error: "Studio not found" });
+    return;
+  }
+
+  res.json({ studio });
+});
+
+router.patch("/studio", async (req: AuthenticatedRequest, res) => {
+  const parsed = z
+    .object({
+      name: z.string().min(2).max(120).optional(),
+      brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+      logoUrl: z.string().max(500).nullable().optional(),
+    })
+    .safeParse(req.body);
+
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid studio settings" });
+    return;
+  }
+
+  const [updated] = await db
+    .update(studios)
+    .set(parsed.data)
+    .where(eq(studios.id, req.studioId!))
+    .returning();
+
+  res.json({ studio: updated });
+});
+
+router.post("/studio/logo-presign", async (req: AuthenticatedRequest, res) => {
+  if (!isR2Configured()) {
+    res.status(503).json({ error: "Cloudflare R2 is not configured" });
+    return;
+  }
+  const key = `studios/${req.studioId!}/brand/logo.webp`;
+  const uploadUrl = await createPresignedPutUrl(key, "image/webp", 300);
+  res.json({ uploadUrl, key });
 });
 
 export default router;

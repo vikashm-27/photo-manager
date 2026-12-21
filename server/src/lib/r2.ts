@@ -3,6 +3,7 @@ import {
   PutObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
+  DeleteObjectsCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
@@ -88,4 +89,19 @@ export async function deleteR2Object(key: string): Promise<void> {
       Key: key,
     })
   );
+}
+
+export async function deleteR2Objects(keys: string[]): Promise<void> {
+  if (!isR2Configured() || keys.length === 0) return;
+  const client = getR2Client();
+  const bucket = getR2Bucket();
+  for (let i = 0; i < keys.length; i += 1000) {
+    const chunk = keys.slice(i, i + 1000).map((Key) => ({ Key }));
+    await client.send(
+      new DeleteObjectsCommand({
+        Bucket: bucket,
+        Delete: { Objects: chunk, Quiet: true },
+      })
+    );
+  }
 }

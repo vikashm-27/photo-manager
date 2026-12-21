@@ -179,7 +179,7 @@ export default function LightboxViewer({
       <div className="h-14 px-4 sm:px-6 flex items-center justify-between bg-darkroom-elevated/90 backdrop-blur-md border-b border-darkroom-hairline">
         <div className="flex items-center gap-3 text-xs text-alabaster/70 tabular-nums">
           <span className="font-serif text-sm text-alabaster hidden sm:inline">
-            Praneeth Visuals
+            Vikash Studios
           </span>
           <span className="font-mono text-alabaster sm:border-l sm:border-darkroom-hairline sm:pl-3">
             {currentIndex + 1} <span className="text-alabaster/45">/ {photos.length}</span>

@@ -2,11 +2,15 @@ import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import Landing from "./pages/public/Landing";
 import Gallery from "./pages/client/Gallery";
+import ErrorBoundary from "./components/ErrorBoundary";
 
 const Login = lazy(() => import("./pages/admin/Login"));
+const Signup = lazy(() => import("./pages/admin/Signup"));
 const EventsList = lazy(() => import("./pages/admin/EventsList"));
 const EventUpload = lazy(() => import("./pages/admin/EventUpload"));
 const EventSelections = lazy(() => import("./pages/admin/EventSelections"));
+const Settings = lazy(() => import("./pages/admin/Settings"));
+const SuperAdminDashboard = lazy(() => import("./pages/super-admin/SuperAdminDashboard"));
 
 export default function App() {
   return (
@@ -21,10 +25,21 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/admin/login" element={<Login />} />
+          <Route path="/admin/signup" element={<Signup />} />
           <Route path="/admin" element={<EventsList />} />
           <Route path="/admin/events/:id" element={<EventUpload />} />
           <Route path="/admin/events/:id/selections" element={<EventSelections />} />
-          <Route path="/g/:slug" element={<Gallery />} />
+          <Route path="/admin/settings" element={<Settings />} />
+          <Route path="/super-admin" element={<SuperAdminDashboard />} />
+          <Route
+            path="/g/:slug"
+            element={
+              <ErrorBoundary>
+                <Gallery />
+              </ErrorBoundary>
+            }
+          />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>

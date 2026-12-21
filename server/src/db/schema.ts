@@ -13,7 +13,30 @@ import {
   index,
 } from "drizzle-orm/pg-core";
 
-export const userRoleEnum = pgEnum("user_role", ["admin", "staff"]);
+export const userRoleEnum = pgEnum("user_role", ["admin", "staff", "super_admin"]);
+
+export const studioPlanEnum = pgEnum("studio_plan", ["trial", "starter", "pro"]);
+
+export const studios = pgTable(
+  "studios",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull().unique(),
+    customDomain: text("custom_domain").unique(),
+    logoUrl: text("logo_url"),
+    brandColor: text("brand_color").default("#18181b").notNull(),
+    plan: studioPlanEnum("plan").default("trial").notNull(),
+    storageUsedBytes: bigint("storage_used_bytes", { mode: "number" }).default(0).notNull(),
+    storageLimitBytes: bigint("storage_limit_bytes", { mode: "number" })
+      .default(5 * 1024 * 1024 * 1024)
+      .notNull(),
+    eventLimit: integer("event_limit").default(3).notNull(),
+    lastQuotaAlertPct: integer("last_quota_alert_pct").default(0).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("studios_slug_idx").on(table.slug)]
+);
 
 export const eventStatusEnum = pgEnum("event_status", [
   "draft",
@@ -30,17 +53,38 @@ export const photoStatusEnum = pgEnum("photo_status", [
 
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
+  studioId: uuid("studio_id").references(() => studios.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
   passwordHash: text("password_hash").notNull(),
   role: userRoleEnum("role").default("staff").notNull(),
+  failedLoginAttempts: integer("failed_login_attempts").default(0).notNull(),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }),
+  totpSecretEncrypted: text("totp_secret_encrypted"),
+  totpEnabled: boolean("totp_enabled").default(false).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const adminSessions = pgTable(
+  "admin_sessions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    refreshTokenHash: text("refresh_token_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("admin_sessions_user_idx").on(table.userId)]
+);
 
 export const events = pgTable(
   "events",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    studioId: uuid("studio_id").references(() => studios.id, { onDelete: "cascade" }),
     slug: text("slug").notNull().unique(),
     name: text("name").notNull(),
     clientName: text("client_name").notNull(),
@@ -51,6 +95,8 @@ export const events = pgTable(
     watermarkEnabled: boolean("watermark_enabled").default(false).notNull(),
     status: eventStatusEnum("status").default("draft").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
+    expiryWarned: boolean("expiry_warned").default(false).notNull(),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -67,6 +113,7 @@ export const folders = pgTable(
   "folders",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    studioId: uuid("studio_id").references(() => studios.id, { onDelete: "cascade" }),
     eventId: uuid("event_id")
       .notNull()
       .references(() => events.id, { onDelete: "cascade" }),
@@ -84,6 +131,7 @@ export const photos = pgTable(
   "photos",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    studioId: uuid("studio_id").references(() => studios.id, { onDelete: "cascade" }),
     eventId: uuid("event_id")
       .notNull()
       .references(() => events.id, { onDelete: "cascade" }),
@@ -99,6 +147,7 @@ export const photos = pgTable(
     blurhash: text("blurhash").notNull(),
     fileSizeBytes: integer("file_size_bytes").notNull(),
     lastModifiedMs: bigint("last_modified_ms", { mode: "number" }).default(0).notNull(),
+    faceIndexed: boolean("face_indexed").default(false).notNull(),
     status: photoStatusEnum("status").default("ready").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -119,6 +168,7 @@ export const selections = pgTable(
   "selections",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    studioId: uuid("studio_id").references(() => studios.id, { onDelete: "cascade" }),
     eventId: uuid("event_id")
       .notNull()
       .references(() => events.id, { onDelete: "cascade" }),
@@ -138,6 +188,7 @@ export const comments = pgTable(
   "comments",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    studioId: uuid("studio_id").references(() => studios.id, { onDelete: "cascade" }),
     eventId: uuid("event_id")
       .notNull()
       .references(() => events.id, { onDelete: "cascade" }),
@@ -183,5 +234,23 @@ export const photoFaces = pgTable(
   (table) => [
     index("photo_faces_event_id_idx").on(table.eventId),
     index("photo_faces_photo_id_idx").on(table.photoId),
+  ]
+);
+
+export const auditLogs = pgTable(
+  "audit_logs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    studioId: uuid("studio_id").references(() => studios.id, { onDelete: "cascade" }),
+    eventId: uuid("event_id").references(() => events.id, { onDelete: "set null" }),
+    actorType: text("actor_type").notNull(), // admin | client | system
+    actorId: text("actor_id"),
+    action: text("action").notNull(), // event_created | gallery_submitted | gallery_unlocked | event_deleted | plan_upgraded
+    metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("audit_logs_studio_id_idx").on(table.studioId),
+    index("audit_logs_created_at_idx").on(table.createdAt),
   ]
 );

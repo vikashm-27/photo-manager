@@ -7,4 +7,5 @@ binding = "MEDIA_BUCKET"
 bucket_name = "studio-gallery-media"
 
 # Set JWT_SECRET via: npx wrangler secret put JWT_SECRET
+# Optional: set ALLOWED_ORIGIN (e.g. "https://gallery.studiodomain.com") via [vars] or secret
 # Map to custom domain route in Cloudflare Dashboard: media.studiodomain.com/*

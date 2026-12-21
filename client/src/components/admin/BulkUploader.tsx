@@ -33,10 +33,13 @@ interface QueuedFile {
 
 const WORKER_POOL_SIZE =
   typeof navigator !== "undefined"
-    ? Math.min(8, Math.max(4, navigator.hardwareConcurrency || 4))
-    : 4;
-const UPLOAD_CONCURRENCY = 10;
-const PRESIGN_BATCH_SIZE = 50;
+    ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory &&
+      (navigator as Navigator & { deviceMemory?: number }).deviceMemory! <= 4
+      ? 2
+      : Math.min(4, Math.max(2, Math.floor((navigator.hardwareConcurrency || 4) / 2)))
+    : 2;
+const UPLOAD_CONCURRENCY = 5;
+const PRESIGN_BATCH_SIZE = 5;
 const MAX_RETRIES = 3;
 
 export default function BulkUploader({
@@ -53,17 +56,29 @@ export default function BulkUploader({
   const [isPaused, setIsPaused] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [ignoredCount, setIgnoredCount] = useState(0);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [autoMapSubfolders, setAutoMapSubfolders] = useState(true);
   const [showFileQueue, setShowFileQueue] = useState(false);
 
   const pausedRef = useRef(false);
   const runningRef = useRef(false);
+  const cancelledRef = useRef(false);
   const queueRef = useRef<QueuedFile[]>([]);
 
   useEffect(() => {
     pausedRef.current = isPaused;
   }, [isPaused]);
+
+  useEffect(() => {
+    if (!isRunning) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isRunning]);
 
   useEffect(() => {
     queueRef.current = queue;
@@ -86,6 +101,7 @@ export default function BulkUploader({
 
     const newWarnings: string[] = [];
     const accepted: QueuedFile[] = [];
+    let ignored = 0;
 
     const folderMap = new Map<string, string>();
     for (const f of folders) {
@@ -124,7 +140,22 @@ export default function BulkUploader({
     }
 
     for (const file of files) {
-      if (!/\.(jpe?g|png|webp|heic|heif|cr2|cr3|nef|arw|dng|raf|orf|rw2|sr2|pef)$/i.test(file.name)) {
+      if (
+        file.size === 0 ||
+        file.name.startsWith("._") ||
+        file.name.startsWith(".") ||
+        /^(thumbs\.db|desktop\.ini)$/i.test(file.name)
+      ) {
+        ignored++;
+        continue;
+      }
+      if (/\.(cr2|cr3|nef|arw|dng|raf|orf)$/i.test(file.name)) {
+        newWarnings.push(
+          `${file.name}: Camera RAW files are not supported—please export JPEGs for proofing.`
+        );
+        continue;
+      }
+      if (!/\.(jpe?g|png|webp|avif|bmp|gif|heic|heif)$/i.test(file.name)) {
         newWarnings.push(`${file.name}: Unsupported file format.`);
         continue;
       }
@@ -135,6 +166,10 @@ export default function BulkUploader({
         folderId: resolvedFolderId,
         status: "pending",
       });
+    }
+
+    if (ignored > 0) {
+      setIgnoredCount((prev) => prev + ignored);
     }
 
     if (newWarnings.length > 0) {
@@ -165,7 +200,9 @@ export default function BulkUploader({
         signal: controller.signal,
       });
       if (!res.ok) {
-        throw new Error(`R2 upload failed (${res.status})`);
+        const err = new Error(`R2 upload failed (${res.status})`) as Error & { status?: number };
+        err.status = res.status;
+        throw err;
       }
     } finally {
       clearTimeout(timeoutId);
@@ -331,7 +368,7 @@ export default function BulkUploader({
                     files: readyToPresign.map(({ item, res }) => ({
                       clientId: item.clientId,
                       filename: item.file.name,
-                      fileSizeBytes: item.file.size,
+                      fileSizeBytes: res.thumbBuffer.byteLength + res.previewBuffer.byteLength,
                       lastModifiedMs: item.file.lastModified,
                       contentType: res.contentType,
                     })),
@@ -387,7 +424,7 @@ export default function BulkUploader({
                                 {
                                   clientId: item.clientId,
                                   filename: item.file.name,
-                                  fileSizeBytes: item.file.size,
+                                  fileSizeBytes: res.thumbBuffer.byteLength + res.previewBuffer.byteLength,
                                   lastModifiedMs: item.file.lastModified,
                                   contentType: res.contentType,
                                 },
@@ -418,7 +455,7 @@ export default function BulkUploader({
                         width: res.width,
                         height: res.height,
                         blurhash: res.blurhash,
-                        fileSizeBytes: item.file.size,
+                        fileSizeBytes: res.thumbBuffer.byteLength + res.previewBuffer.byteLength,
                         lastModifiedMs: item.file.lastModified,
                       });
 
@@ -426,8 +463,10 @@ export default function BulkUploader({
                       break;
                     } catch (err) {
                       lastErr = err instanceof Error ? err.message : "Upload failed";
+                      const status = (err as { status?: number })?.status;
                       if (attempt < MAX_RETRIES) {
-                        await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, attempt - 1)));
+                        const backoffMs = status === 403 ? 300 : 1000 * Math.pow(2, attempt - 1);
+                        await new Promise((r) => setTimeout(r, backoffMs));
                       }
                     }
                   }
@@ -572,6 +611,18 @@ export default function BulkUploader({
     etaText = remainingSec > 60
       ? `~${Math.ceil(remainingSec / 60)} min left`
       : `~${remainingSec}s left`;
+  }
+
+  function handleCancelQueue() {
+    cancelledRef.current = true;
+    pausedRef.current = false;
+    runningRef.current = false;
+    setIsPaused(false);
+    setIsRunning(false);
+    setStartedAt(null);
+    queueRef.current = [];
+    setQueue([]);
+    setShowFileQueue(false);
   }
 
   return (
@@ -741,6 +792,11 @@ export default function BulkUploader({
                   {dupCount} duplicates skipped
                 </span>
               )}
+              {ignoredCount > 0 && (
+                <span className="text-stone/80 font-mono text-[11px]">
+                  Ignored {ignoredCount} hidden system files
+                </span>
+              )}
               {failedCount > 0 && (
                 <span className="text-red-700 font-mono text-[11px]">
                   {failedCount} failed
@@ -767,6 +823,16 @@ export default function BulkUploader({
                       <Pause className="w-3 h-3 text-bronze" /> Pause
                     </>
                   )}
+                </button>
+              )}
+              {(isRunning || total > 0) && (
+                <button
+                  type="button"
+                  onClick={handleCancelQueue}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-red-200 bg-red-50 rounded-sm text-xs text-red-700 hover:bg-red-100 cursor-pointer"
+                  title={isRunning ? "Cancel remaining uploads" : "Clear upload queue"}
+                >
+                  <X className="w-3 h-3" /> {isRunning ? "Cancel" : "Clear"}
                 </button>
               )}
               {failedCount > 0 && !isRunning && (

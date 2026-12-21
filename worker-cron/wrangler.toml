@@ -1,0 +1,9 @@
+name = "photo-studio-cron"
+main = "src/index.ts"
+compatibility_date = "2025-02-01"
+
+[triggers]
+crons = ["0 2 * * *"]
+
+# Set CRON_SECRET via: npx wrangler secret put CRON_SECRET
+# Set API_BASE_URL via [vars] or secret (e.g. "https://api.yourapp.in")

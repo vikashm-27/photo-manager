@@ -13,9 +13,16 @@ import { getR2Object, isR2Configured } from "../lib/r2";
 
 const router = Router();
 
-router.get("/events/:eventId/:folderType/:filename", async (req, res) => {
-  const { eventId, folderType, filename } = req.params;
+async function serveMedia(
+  req: import("express").Request,
+  res: import("express").Response,
+  studioId: string | null,
+  eventId: string,
+  folderType: string,
+  filename: string
+) {
   if (
+    (studioId && !/^[0-9a-fA-F-]+$/.test(studioId)) ||
     !/^[0-9a-fA-F-]+$/.test(eventId) ||
     (folderType !== "thumbs" && folderType !== "previews") ||
     !filename ||
@@ -34,9 +41,11 @@ router.get("/events/:eventId/:folderType/:filename", async (req, res) => {
 
   try {
     const payload = await verifyToken<AdminTokenPayload | GalleryTokenPayload>(token);
+    const studioMatches = !studioId || !payload.studioId || payload.studioId === studioId;
     const isAuthorized =
-      payload.type === "admin" ||
-      (payload.type === "gallery" && payload.eventId === eventId);
+      studioMatches &&
+      (payload.type === "admin" ||
+        (payload.type === "gallery" && payload.eventId === eventId));
     if (!isAuthorized) {
       res.status(403).send("Forbidden");
       return;
@@ -46,7 +55,9 @@ router.get("/events/:eventId/:folderType/:filename", async (req, res) => {
     return;
   }
 
-  const objectKey = `events/${eventId}/${folderType}/${filename}`;
+  const objectKey = studioId
+    ? `studios/${studioId}/events/${eventId}/${folderType}/${filename}`
+    : `events/${eventId}/${folderType}/${filename}`;
 
   // Serve from local-media directory if present (useful for local sample/test events)
   const localPath = path.resolve(process.cwd(), "local-media", objectKey);
@@ -95,6 +106,16 @@ router.get("/events/:eventId/:folderType/:filename", async (req, res) => {
     console.error("Media proxy error:", err);
     res.status(500).send("Failed to load media");
   }
+}
+
+router.get("/studios/:studioId/events/:eventId/:folderType/:filename", async (req, res) => {
+  const { studioId, eventId, folderType, filename } = req.params;
+  await serveMedia(req, res, studioId, eventId, folderType, filename);
+});
+
+router.get("/events/:eventId/:folderType/:filename", async (req, res) => {
+  const { eventId, folderType, filename } = req.params;
+  await serveMedia(req, res, null, eventId, folderType, filename);
 });
 
 export default router;

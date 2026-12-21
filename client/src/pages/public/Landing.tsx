@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, Camera, Heart, Sparkles, Terminal } from "lucide-react";
+import { ArrowRight, Check, Heart } from "lucide-react";
 
 export default function Landing() {
   const navigate = useNavigate();
@@ -11,137 +11,147 @@ export default function Landing() {
     const rect = e.currentTarget.getBoundingClientRect();
     const nx = (e.clientX - rect.left) / rect.width - 0.5;
     const ny = (e.clientY - rect.top) / rect.height - 0.5;
-    setTilt({ x: -ny * 10, y: nx * 12 });
+    setTilt({ x: -ny * 8, y: nx * 10 });
   }
 
   function handleOpenGallery(e: FormEvent) {
     e.preventDefault();
-    const clean = slug.trim().replace(/^.*\/g\//, "").replace(/^\/+|\/+$/g, "");
+    const raw = slug.trim().replace(/^.*\/g\//, "");
+    const clean = raw.replace(/[^a-zA-Z0-9_-]/g, "");
     if (clean) navigate(`/g/${clean}`);
   }
 
   return (
-    <div className="min-h-screen bg-[#FAF9F6] text-zinc-900 flex flex-col">
-      {/* Minimalist Header */}
-      <header className="border-b border-stone-200/80 bg-[#FAF9F6]/90 backdrop-blur-md sticky top-0 z-30">
+    <div className="min-h-screen bg-[#FAF9F6] text-[#141413] flex flex-col">
+      {/* Minimal Sticky Header */}
+      <header className="sticky top-0 z-30 bg-[#FAF9F6]/90 backdrop-blur-md border-b border-[#E8E5DF]">
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-full border border-stone-300 bg-white flex items-center justify-center">
-              <Camera className="w-4 h-4 text-zinc-900" strokeWidth={1.5} />
-            </span>
-            <span className="font-serif text-lg tracking-tight text-zinc-900">
-              Studio Gallery
-            </span>
+          <Link to="/" className="font-serif text-xl tracking-tight text-[#141413]">
+            Vikash Studios
           </Link>
 
-          <div className="flex items-center gap-3">
+          <nav className="hidden md:flex items-center gap-8 text-xs font-medium text-[#6B6862]">
+            <a href="#features" className="hover:text-[#141413] transition-colors">
+              Features
+            </a>
+            <a href="#workflow" className="hover:text-[#141413] transition-colors">
+              Workflow
+            </a>
+            <a href="#pricing" className="hover:text-[#141413] transition-colors">
+              Pricing
+            </a>
+          </nav>
+
+          <div className="flex items-center gap-4">
             <Link
-              to="/login"
-              className="px-4 py-2 text-xs font-medium text-zinc-600 hover:text-zinc-900 transition-colors"
+              to="/admin/login"
+              className="text-xs font-medium text-[#6B6862] hover:text-[#141413] transition-colors"
             >
-              Studio Sign In
+              Sign In
             </Link>
             <Link
-              to="/admin"
-              className="px-4 py-2 bg-zinc-900 text-white text-xs font-medium rounded-full hover:bg-zinc-800 transition-colors"
+              to="/admin/signup"
+              className="px-4 py-2 bg-[#141413] text-[#FAF9F6] text-xs font-medium rounded-full hover:bg-zinc-800 transition-colors"
             >
-              Open Workspace
+              Start Free
             </Link>
           </div>
         </div>
       </header>
 
-      {/* Hero with 3D Perspective Photo Stack */}
       <main className="flex-1">
+        {/* Editorial Hero */}
         <section className="max-w-6xl mx-auto px-6 py-16 sm:py-24 grid lg:grid-cols-12 gap-12 items-center">
           <div className="lg:col-span-6 space-y-6">
-            <p className="text-[11px] uppercase tracking-[0.22em] text-zinc-400 font-medium">
+            <p className="text-[11px] uppercase tracking-[0.22em] text-[#6B6862] font-medium">
               Editorial Client Proofing
             </p>
-            <h1 className="font-serif text-4xl sm:text-5xl lg:text-[54px] leading-[1.08] tracking-tight text-zinc-900">
+            <h1 className="font-serif text-4xl sm:text-5xl lg:text-[54px] leading-[1.06] tracking-tight text-[#141413]">
               Timeless galleries,{" "}
-              <span className="italic font-normal text-zinc-600">
+              <span className="italic font-normal text-[#6B6862]">
                 effortless
               </span>{" "}
               album selection.
             </h1>
-            <p className="text-sm sm:text-base text-zinc-500 leading-relaxed max-w-md">
-              Private, password-protected wedding &amp; event galleries with instant
-              AI face search and 1-click Lightroom export.
+            <p className="text-sm sm:text-base text-[#6B6862] leading-relaxed max-w-md">
+              Private, PIN-protected wedding galleries with sub-second AI face search
+              and 1-click RAW album export.
             </p>
 
-            {/* Quick Client Gallery Access */}
-            <form
-              onSubmit={handleOpenGallery}
-              className="flex flex-col sm:flex-row gap-2.5 max-w-md pt-2"
-            >
-              <input
-                type="text"
-                value={slug}
-                onChange={(e) => setSlug(e.target.value)}
-                placeholder="Enter gallery code (e.g. lmygxntmFIcD)"
-                className="flex-1 px-4 py-2.5 text-sm bg-white border border-stone-200 rounded-full focus:outline-none focus:border-zinc-900 transition-colors"
-              />
-              <button
-                type="submit"
-                className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 bg-zinc-900 text-white text-xs font-medium tracking-wide rounded-full hover:bg-zinc-800 transition-colors cursor-pointer"
-              >
-                Open Gallery
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </form>
+            <div className="space-y-3 pt-2 max-w-md">
+              <form onSubmit={handleOpenGallery} className="flex flex-col sm:flex-row gap-2.5">
+                <input
+                  type="text"
+                  value={slug}
+                  onChange={(e) => setSlug(e.target.value)}
+                  placeholder="Enter gallery code"
+                  aria-label="Gallery code"
+                  className="flex-1 px-4 py-2.5 text-sm bg-white border border-[#E8E5DF] rounded-full text-[#141413] placeholder:text-[#6B6862]/60 focus:outline-none focus:border-[#141413] transition-colors"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 bg-[#141413] text-[#FAF9F6] text-xs font-medium tracking-wide rounded-full hover:bg-zinc-800 transition-colors cursor-pointer"
+                >
+                  Open Gallery
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </form>
+
+              <p className="text-xs text-[#6B6862]">
+                Are you a wedding studio?{" "}
+                <Link
+                  to="/admin/signup"
+                  className="text-[#141413] font-medium underline underline-offset-4 hover:opacity-80"
+                >
+                  Create your free studio →
+                </Link>
+              </p>
+            </div>
           </div>
 
-          {/* 3D Interactive Photo Stack */}
+          {/* Tactile Stacked Gallery Card */}
           <div
-            className="lg:col-span-6 flex items-center justify-center py-6"
+            className="lg:col-span-6 flex items-center justify-center py-4"
             onMouseMove={handleMouseMove}
             onMouseLeave={() => setTilt({ x: 0, y: 0 })}
           >
             <div
-              className="relative w-72 sm:w-80 h-96 transition-transform duration-300 ease-out"
+              className="relative w-72 sm:w-80 h-[400px] transition-transform duration-200 ease-out"
               style={{
                 transform: `perspective(1200px) rotateX(${tilt.x}deg) rotateY(${tilt.y}deg)`,
                 transformStyle: "preserve-3d",
               }}
             >
-              {/* Back left card */}
               <div
-                className="absolute inset-0 rounded-xl bg-stone-200 border border-stone-300/80 shadow-lg overflow-hidden"
-                style={{
-                  transform: "translateZ(-40px) translateX(-28px) rotate(-6deg)",
-                }}
-              >
-                <div className="w-full h-full bg-gradient-to-br from-stone-300 via-stone-200 to-stone-100" />
-              </div>
-
-              {/* Back right card */}
+                className="absolute inset-0 rounded-xl bg-[#EAE6DF] border border-[#E8E5DF] shadow-md"
+                style={{ transform: "translateZ(-32px) translateX(-22px) rotate(-5deg)" }}
+              />
               <div
-                className="absolute inset-0 rounded-xl bg-stone-100 border border-stone-300/80 shadow-lg overflow-hidden"
-                style={{
-                  transform: "translateZ(-20px) translateX(26px) rotate(5deg)",
-                }}
-              >
-                <div className="w-full h-full bg-gradient-to-tr from-amber-50 via-stone-100 to-stone-200" />
-              </div>
-
-              {/* Front Hero Card */}
+                className="absolute inset-0 rounded-xl bg-[#F2EFE9] border border-[#E8E5DF] shadow-md"
+                style={{ transform: "translateZ(-16px) translateX(20px) rotate(4deg)" }}
+              />
               <div
-                className="absolute inset-0 rounded-xl bg-white border border-stone-200 shadow-2xl p-3 flex flex-col justify-between"
-                style={{ transform: "translateZ(24px)" }}
+                className="absolute inset-0 rounded-xl bg-white border border-[#E8E5DF] shadow-xl p-3 flex flex-col justify-between"
+                style={{ transform: "translateZ(20px)" }}
               >
-                <div className="flex-1 rounded-lg bg-gradient-to-b from-zinc-900 via-zinc-800 to-stone-700 relative overflow-hidden flex items-end p-5">
-                  <div className="text-white space-y-1">
+                <div className="flex-1 rounded-lg bg-zinc-900 relative overflow-hidden flex items-end p-5">
+                  <img
+                    src="/images/hero-wedding.jpg"
+                    alt="Indian wedding editorial portrait"
+                    className="absolute inset-0 w-full h-full object-cover object-top"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
+                  <div className="relative text-white space-y-1">
                     <p className="text-[10px] uppercase tracking-[0.2em] text-zinc-300">
                       Private Collection
                     </p>
-                    <p className="font-serif text-xl">The Wedding Edit</p>
+                    <p className="font-serif text-2xl">The Wedding Edit</p>
                   </div>
                   <div className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/95 flex items-center justify-center shadow-sm">
-                    <Heart className="w-4 h-4 text-rose-700 fill-rose-700" />
+                    <Heart className="w-4 h-4 text-[#9F1239] fill-[#9F1239]" />
                   </div>
                 </div>
-                <div className="pt-3 px-1 flex items-center justify-between text-[11px] text-zinc-500 tabular-nums">
+                <div className="pt-3 px-1 flex items-center justify-between text-[11px] text-[#6B6862] tabular-nums">
                   <span>3,000+ Photos</span>
                   <span>450 Selected</span>
                 </div>
@@ -150,44 +160,140 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* 3-Pillar Editorial Features */}
-        <section className="border-t border-stone-200/80 bg-white">
-          <div className="max-w-6xl mx-auto px-6 py-16 grid sm:grid-cols-3 gap-8">
-            <div className="space-y-2.5">
-              <Heart className="w-5 h-5 text-zinc-800" strokeWidth={1.5} />
-              <h2 className="font-serif text-lg text-zinc-900">
-                Private Client Proofing
-              </h2>
-              <p className="text-xs text-zinc-500 leading-relaxed">
-                Password-protected galleries with atomic selection limits and real-time
-                family sync across devices.
+        {/* Asymmetric Editorial Feature Section */}
+        <section id="features" className="border-t border-[#E8E5DF] bg-white">
+          <div className="max-w-6xl mx-auto px-6 py-20">
+            <div className="max-w-lg mb-12">
+              <p className="text-[11px] uppercase tracking-[0.2em] text-[#6B6862] font-medium">
+                Built for Indian Weddings
               </p>
+              <h2 className="font-serif text-3xl text-[#141413] mt-2">
+                Crafted for speed, privacy, and{" "}
+                <span className="italic font-normal text-[#6B6862]">zero clutter.</span>
+              </h2>
             </div>
 
-            <div className="space-y-2.5">
-              <Sparkles className="w-5 h-5 text-zinc-800" strokeWidth={1.5} />
-              <h2 className="font-serif text-lg text-zinc-900">
-                AI Face Search (AuraFace)
-              </h2>
-              <p className="text-xs text-zinc-500 leading-relaxed">
-                Guests snap one selfie to filter 3,000+ wedding photos in under a
-                second using 512-dim pgvector matching.
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
+              <div className="p-6 rounded-xl border border-[#E8E5DF] bg-[#FAF9F6]/60 space-y-2.5">
+                <p className="text-[11px] font-mono text-[#6B6862]">01</p>
+                <h3 className="font-serif text-lg text-[#141413]">Browser-Side Speed</h3>
+                <p className="text-xs text-[#6B6862] leading-relaxed">
+                  Upload 500+ wedding photos in minutes with automatic RAW skipping and WebP optimization.
+                </p>
+              </div>
+
+              <div className="p-6 rounded-xl border border-[#E8E5DF] bg-[#FAF9F6]/60 space-y-2.5">
+                <p className="text-[11px] font-mono text-[#6B6862]">02</p>
+                <h3 className="font-serif text-lg text-[#141413]">Instant Face Search</h3>
+                <p className="text-xs text-[#6B6862] leading-relaxed">
+                  Guests snap a selfie to find every photo they appear in—selfies are never stored.
+                </p>
+              </div>
+
+              <div className="p-6 rounded-xl border border-[#E8E5DF] bg-[#FAF9F6]/60 space-y-2.5">
+                <p className="text-[11px] font-mono text-[#6B6862]">03</p>
+                <h3 className="font-serif text-lg text-[#141413]">1-Click RAW Export</h3>
+                <p className="text-xs text-[#6B6862] leading-relaxed">
+                  Export a .bat / .sh script that copies the client&apos;s hearted RAW files straight from your studio drive.
+                </p>
+              </div>
+
+              <div className="p-6 rounded-xl border border-[#E8E5DF] bg-[#FAF9F6]/60 space-y-2.5">
+                <p className="text-[11px] font-mono text-[#6B6862]">04</p>
+                <h3 className="font-serif text-lg text-[#141413]">Private by Default</h3>
+                <p className="text-xs text-[#6B6862] leading-relaxed">
+                  PIN-locked galleries, zero public bucket links, and custom studio branding.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Simple Transparent Pricing */}
+        <section id="pricing" className="border-t border-[#E8E5DF] bg-[#FAF9F6]">
+          <div id="workflow" className="max-w-4xl mx-auto px-6 py-20">
+            <div className="text-center mb-12">
+              <p className="text-[11px] uppercase tracking-[0.2em] text-[#6B6862] font-medium">
+                Transparent Pricing
               </p>
+              <h2 className="font-serif text-3xl text-[#141413] mt-2">
+                Start free, scale with your studio.
+              </h2>
             </div>
 
-            <div className="space-y-2.5">
-              <Terminal className="w-5 h-5 text-zinc-800" strokeWidth={1.5} />
-              <h2 className="font-serif text-lg text-zinc-900">
-                1-Click Album Export
-              </h2>
-              <p className="text-xs text-zinc-500 leading-relaxed">
-                Export client picks directly to Lightroom filters, CSV with editing
-                notes, or automated Windows/Mac copy scripts.
-              </p>
+            <div className="grid sm:grid-cols-2 gap-6">
+              <div className="p-8 rounded-xl bg-white border border-[#E8E5DF] flex flex-col justify-between space-y-6">
+                <div className="space-y-3">
+                  <p className="text-xs uppercase tracking-[0.16em] text-[#6B6862] font-medium">
+                    Starter (Free Pilot)
+                  </p>
+                  <p className="font-serif text-3xl text-[#141413] tabular-nums">
+                    ₹0 <span className="text-sm font-sans text-[#6B6862]">/ month</span>
+                  </p>
+                  <ul className="space-y-2 pt-2 text-xs text-[#6B6862]">
+                    <li className="flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#141413]" /> Up to 3 active events
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#141413]" /> 5 GB WebP gallery storage
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#141413]" /> AI Face Search &amp; RAW export
+                    </li>
+                  </ul>
+                </div>
+                <Link
+                  to="/admin/signup"
+                  className="w-full py-2.5 text-center border border-[#E8E5DF] rounded-full text-xs font-medium text-[#141413] hover:border-[#141413] transition-colors"
+                >
+                  Start Free Pilot
+                </Link>
+              </div>
+
+              <div className="p-8 rounded-xl bg-white border border-[#141413] flex flex-col justify-between space-y-6">
+                <div className="space-y-3">
+                  <p className="text-xs uppercase tracking-[0.16em] text-[#141413] font-medium">
+                    Pro Studio
+                  </p>
+                  <p className="font-serif text-3xl text-[#141413] tabular-nums">
+                    ₹1,499 <span className="text-sm font-sans text-[#6B6862]">/ month</span>
+                  </p>
+                  <ul className="space-y-2 pt-2 text-xs text-[#6B6862]">
+                    <li className="flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#141413]" /> Unlimited wedding events
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#141413]" /> 100 GB WebP gallery storage
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#141413]" /> Custom domain &amp; priority support
+                    </li>
+                  </ul>
+                </div>
+                <Link
+                  to="/admin/signup"
+                  className="w-full py-2.5 text-center bg-[#141413] text-[#FAF9F6] rounded-full text-xs font-medium hover:bg-zinc-800 transition-colors"
+                >
+                  Create Pro Studio
+                </Link>
+              </div>
             </div>
           </div>
         </section>
       </main>
+
+      {/* Minimal Footer */}
+      <footer className="border-t border-[#E8E5DF] bg-white">
+        <div className="max-w-6xl mx-auto px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#6B6862]">
+          <span className="font-serif text-base text-[#141413]">Vikash Studios</span>
+          <div className="flex items-center gap-6">
+            <a href="#" className="hover:text-[#141413]">Client Access</a>
+            <Link to="/admin/login" className="hover:text-[#141413]">Studio Sign In</Link>
+            <Link to="/admin/signup" className="hover:text-[#141413]">Create Studio</Link>
+          </div>
+          <span>&copy; {new Date().getFullYear()} Vikash Studios</span>
+        </div>
+      </footer>
     </div>
   );
 }

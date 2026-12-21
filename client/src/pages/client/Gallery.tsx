@@ -386,7 +386,7 @@ export default function Gallery() {
     ? photos.filter((p) => faceMatchIds.has(p.id))
     : photos;
 
-  async function fileToResizedBase64(file: File, maxDim = 800): Promise<string> {
+  async function fileToResizedBase64(file: File, maxDim = 1024): Promise<string> {
     try {
       const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
       const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
@@ -416,7 +416,7 @@ export default function Gallery() {
     setFaceError(null);
     setFaceSearching(true);
     try {
-      const imageBase64 = await fileToResizedBase64(file, 800);
+      const imageBase64 = await fileToResizedBase64(file, 1024);
       const res = await apiFetch<{ photoIds: string[]; indexedTotal: number }>(
         `/gallery/${slug}/face-search`,
         {
@@ -458,7 +458,7 @@ export default function Gallery() {
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-9 sm:py-12 text-center">
           <p className="text-[10px] uppercase tracking-[0.26em] text-bronze font-medium mb-2">
-            Praneeth Visuals &middot; Private Proofing
+            Vikash Studios &middot; Private Proofing
           </p>
           <p
             className={`text-[11px] uppercase tracking-[0.2em] font-medium ${
@@ -667,8 +667,7 @@ export default function Gallery() {
               </button>
             </div>
             <p className="text-xs text-stone leading-relaxed">
-              Upload or snap a quick selfie. Your face is matched locally in your browser to
-              filter every photo you appear in.
+              Upload or snap a quick selfie to instantly find every photo you appear in. Your selfie is never saved.
             </p>
             {faceError && (
               <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-sm px-3 py-2">

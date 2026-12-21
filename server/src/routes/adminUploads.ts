@@ -1,14 +1,15 @@
 import crypto from "crypto";
 import { Router } from "express";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
-import { events, photoFaces, photos } from "../db/schema";
-import { requireAdmin } from "../middleware/requireAdmin";
+import { events, photoFaces, photos, studios } from "../db/schema";
+import { requireAdmin, type AuthenticatedRequest } from "../middleware/requireAdmin";
+import { checkAndSendQuotaAlert } from "../services/quotaAlerts";
 import {
   createPresignedGetUrl,
   createPresignedPutUrl,
-  deleteR2Object,
+  deleteR2Objects,
   isR2Configured,
 } from "../lib/r2";
 
@@ -51,8 +52,9 @@ const confirmBatchSchema = z.object({
     .max(50),
 });
 
-router.post("/:id/uploads/presign", async (req, res) => {
+router.post("/:id/uploads/presign", async (req: AuthenticatedRequest, res) => {
   const eventId = String(req.params.id);
+  const studioId = req.studioId!;
   const parsed = presignBatchSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid batch" });
@@ -69,11 +71,31 @@ router.post("/:id/uploads/presign", async (req, res) => {
   const [event] = await db
     .select({ id: events.id })
     .from(events)
-    .where(eq(events.id, eventId))
+    .where(and(eq(events.id, eventId), eq(events.studioId, studioId)))
     .limit(1);
 
   if (!event) {
     res.status(404).json({ error: "Event not found" });
+    return;
+  }
+
+  // Enforce studio storage quota
+  const [studio] = await db
+    .select({
+      storageUsedBytes: studios.storageUsedBytes,
+      storageLimitBytes: studios.storageLimitBytes,
+    })
+    .from(studios)
+    .where(eq(studios.id, studioId))
+    .limit(1);
+
+  const incomingBytes = parsed.data.files.reduce((sum, f) => sum + f.fileSizeBytes, 0);
+  if (studio && studio.storageUsedBytes + incomingBytes > studio.storageLimitBytes) {
+    res.status(402).json({
+      error: "Storage quota exceeded. Please upgrade your studio plan to upload more photos.",
+      storageUsedBytes: studio.storageUsedBytes,
+      storageLimitBytes: studio.storageLimitBytes,
+    });
     return;
   }
 
@@ -114,8 +136,8 @@ router.post("/:id/uploads/presign", async (req, res) => {
 
       const photoId = crypto.randomUUID();
       const ext = file.contentType === "image/jpeg" ? "jpg" : "webp";
-      const thumbKey = `events/${eventId}/thumbs/${photoId}.${ext}`;
-      const previewKey = `events/${eventId}/previews/${photoId}.${ext}`;
+      const thumbKey = `studios/${studioId}/events/${eventId}/thumbs/${photoId}.${ext}`;
+      const previewKey = `studios/${studioId}/events/${eventId}/previews/${photoId}.${ext}`;
 
       const [thumbUploadUrl, previewUploadUrl] = await Promise.all([
         createPresignedPutUrl(thumbKey, file.contentType, 600),
@@ -137,8 +159,9 @@ router.post("/:id/uploads/presign", async (req, res) => {
   res.json({ items: results });
 });
 
-router.post("/:id/uploads/confirm", async (req, res) => {
+router.post("/:id/uploads/confirm", async (req: AuthenticatedRequest, res) => {
   const eventId = String(req.params.id);
+  const studioId = req.studioId!;
   const parsed = confirmBatchSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid confirm payload" });
@@ -148,7 +171,7 @@ router.post("/:id/uploads/confirm", async (req, res) => {
   const [event] = await db
     .select({ id: events.id, status: events.status })
     .from(events)
-    .where(eq(events.id, eventId))
+    .where(and(eq(events.id, eventId), eq(events.studioId, studioId)))
     .limit(1);
 
   if (!event) {
@@ -158,6 +181,7 @@ router.post("/:id/uploads/confirm", async (req, res) => {
 
   const rowsToInsert = parsed.data.photos.map((p) => ({
     id: p.id,
+    studioId,
     eventId,
     folderId: p.folderId ?? null,
     originalFilename: p.originalFilename,
@@ -173,6 +197,14 @@ router.post("/:id/uploads/confirm", async (req, res) => {
 
   await db.insert(photos).values(rowsToInsert).onConflictDoNothing();
 
+  const addedBytes = rowsToInsert.reduce((sum, p) => sum + (p.fileSizeBytes || 0), 0);
+  if (addedBytes > 0) {
+    await db
+      .update(studios)
+      .set({ storageUsedBytes: sql`${studios.storageUsedBytes} + ${addedBytes}` })
+      .where(eq(studios.id, studioId));
+  }
+
   if (event.status === "draft") {
     await db
       .update(events)
@@ -183,15 +215,18 @@ router.post("/:id/uploads/confirm", async (req, res) => {
   res.status(201).json({ confirmed: rowsToInsert.length });
 });
 
-router.get("/:id/photos", async (req, res) => {
+router.get("/:id/photos", async (req: AuthenticatedRequest, res) => {
   const eventId = String(req.params.id);
+  const studioId = req.studioId!;
   const folderId = req.query.folderId ? String(req.query.folderId) : null;
+  const unindexedOnly = req.query.unindexedOnly === "true";
   const limit = Math.min(Number(req.query.limit || 100), 200);
   const offset = Math.max(Number(req.query.offset || 0), 0);
 
-  const whereClause = folderId
-    ? and(eq(photos.eventId, eventId), eq(photos.folderId, folderId))
-    : eq(photos.eventId, eventId);
+  const conditions = [eq(photos.eventId, eventId), eq(photos.studioId, studioId)];
+  if (folderId) conditions.push(eq(photos.folderId, folderId));
+  if (unindexedOnly) conditions.push(eq(photos.faceIndexed, false));
+  const whereClause = and(...conditions);
 
   const items = await db
     .select({
@@ -217,17 +252,19 @@ router.get("/:id/photos", async (req, res) => {
   res.json({ photos: items });
 });
 
-router.delete("/:id/photos/:photoId", async (req, res) => {
+router.delete("/:id/photos/:photoId", async (req: AuthenticatedRequest, res) => {
   const eventId = String(req.params.id);
+  const studioId = req.studioId!;
   const photoId = String(req.params.photoId);
 
   const [deleted] = await db
     .delete(photos)
-    .where(and(eq(photos.id, photoId), eq(photos.eventId, eventId)))
+    .where(and(eq(photos.id, photoId), eq(photos.eventId, eventId), eq(photos.studioId, studioId)))
     .returning({
       id: photos.id,
       thumbKey: photos.thumbKey,
       previewKey: photos.previewKey,
+      fileSizeBytes: photos.fileSizeBytes,
     });
 
   if (!deleted) {
@@ -235,10 +272,16 @@ router.delete("/:id/photos/:photoId", async (req, res) => {
     return;
   }
 
-  await Promise.allSettled([
-    deleteR2Object(deleted.thumbKey),
-    deleteR2Object(deleted.previewKey),
-  ]);
+  if (deleted.fileSizeBytes > 0) {
+    await db
+      .update(studios)
+      .set({
+        storageUsedBytes: sql`GREATEST(0, ${studios.storageUsedBytes} - ${deleted.fileSizeBytes})`,
+      })
+      .where(eq(studios.id, studioId));
+  }
+
+  await deleteR2Objects([deleted.thumbKey, deleted.previewKey]);
 
   res.json({ ok: true });
 });
@@ -262,21 +305,32 @@ router.post("/:id/faces", async (req, res) => {
     return;
   }
 
+  const photoIds = parsed.data.entries.map((e) => e.photoId);
   const rows: Array<{ eventId: string; photoId: string; descriptor: number[] }> = [];
   for (const entry of parsed.data.entries) {
-    await db
-      .delete(photoFaces)
-      .where(and(eq(photoFaces.eventId, eventId), eq(photoFaces.photoId, entry.photoId)));
     for (const descVec of entry.descriptors) {
       rows.push({ eventId, photoId: entry.photoId, descriptor: descVec });
     }
   }
 
-  if (rows.length > 0) {
-    await db.insert(photoFaces).values(rows);
-  }
+  await db.transaction(async (tx) => {
+    if (photoIds.length > 0) {
+      await tx
+        .delete(photoFaces)
+        .where(and(eq(photoFaces.eventId, eventId), inArray(photoFaces.photoId, photoIds)));
 
-  res.json({ indexedFaces: rows.length });
+      if (rows.length > 0) {
+        await tx.insert(photoFaces).values(rows);
+      }
+
+      await tx
+        .update(photos)
+        .set({ faceIndexed: true })
+        .where(and(eq(photos.eventId, eventId), inArray(photos.id, photoIds)));
+    }
+  });
+
+  res.json({ indexedFaces: rows.length, indexedPhotos: photoIds.length });
 });
 
 router.post("/:id/index-faces", async (req, res) => {
@@ -348,6 +402,73 @@ router.post("/:id/index-faces", async (req, res) => {
   );
 
   res.json({ indexedPhotos, indexedFaces });
+});
+
+const bulkDeleteSchema = z.object({
+  photoIds: z.array(z.string().uuid()).min(1).max(500),
+});
+
+router.post("/:id/photos/bulk-delete", async (req: AuthenticatedRequest, res) => {
+  const eventId = String(req.params.id);
+  const studioId = req.studioId!;
+  const parsed = bulkDeleteSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid photoIds" });
+    return;
+  }
+
+  const targetPhotos = await db
+    .select({
+      id: photos.id,
+      thumbKey: photos.thumbKey,
+      previewKey: photos.previewKey,
+      fileSizeBytes: photos.fileSizeBytes,
+    })
+    .from(photos)
+    .where(
+      and(
+        eq(photos.eventId, eventId),
+        eq(photos.studioId, studioId),
+        inArray(photos.id, parsed.data.photoIds)
+      )
+    );
+
+  if (targetPhotos.length === 0) {
+    res.json({ deleted: 0 });
+    return;
+  }
+
+  await deleteR2Objects(
+    targetPhotos.flatMap((p) => [p.thumbKey, p.previewKey])
+  );
+
+  await db
+    .delete(photos)
+    .where(
+      and(
+        eq(photos.eventId, eventId),
+        eq(photos.studioId, studioId),
+        inArray(
+          photos.id,
+          targetPhotos.map((p) => p.id)
+        )
+      )
+    );
+
+  const freedBytes = targetPhotos.reduce(
+    (sum, p) => sum + (p.fileSizeBytes || 0),
+    0
+  );
+  if (freedBytes > 0) {
+    await db
+      .update(studios)
+      .set({
+        storageUsedBytes: sql`GREATEST(0, ${studios.storageUsedBytes} - ${freedBytes})`,
+      })
+      .where(eq(studios.id, studioId));
+  }
+
+  res.json({ deleted: targetPhotos.length });
 });
 
 export default router;

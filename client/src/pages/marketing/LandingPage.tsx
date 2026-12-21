@@ -135,7 +135,7 @@ export default function LandingPage() {
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
           <Link to="/" className="flex items-baseline gap-2.5">
             <span className="font-serif text-xl tracking-tight text-ink">
-              Praneeth Visuals
+              Vikash Studios
             </span>
             <span className="hidden sm:inline text-[11px] uppercase tracking-[0.2em] text-stone">
               Atelier
@@ -182,7 +182,7 @@ export default function LandingPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-8 items-center">
           <div className="lg:col-span-6 space-y-6">
             <p className="text-[11px] uppercase tracking-[0.24em] text-bronze font-medium">
-              Praneeth Visuals &middot; Client Proofing Room
+              Vikash Studios &middot; Client Proofing Room
             </p>
             <h1 className="font-serif text-4xl sm:text-5xl xl:text-6xl leading-[1.06] tracking-tight text-ink">
               Curated event galleries,{" "}
@@ -247,8 +247,8 @@ export default function LandingPage() {
 
             <div className="relative z-10 w-56 sm:w-64 aspect-[3/4] rounded-sm overflow-hidden border border-hairline bg-bone shadow-2xl transition-transform duration-500 group-hover:scale-[1.03]">
               <img
-                src="/studio-portrait.jpg"
-                alt="Praneeth Visuals golden hour couple portrait"
+                src="/wedding-edit-cover.jpg"
+                alt="Vikash Studios golden hour couple portrait"
                 className="w-full h-full object-cover"
               />
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink/80 via-ink/30 to-transparent p-4 text-alabaster">
@@ -501,13 +501,13 @@ export default function LandingPage() {
         <div className="max-w-6xl mx-auto px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-stone">
           <div className="flex items-center gap-2">
             <Lock className="w-3.5 h-3.5 text-bronze" />
-            <span>Private Proofing by Praneeth Visuals</span>
+            <span>Private Proofing by Vikash Studios</span>
           </div>
           <div className="flex items-center gap-6">
             <Link to="/login" className="hover:text-ink transition-colors">
               Studio Admin
             </Link>
-            <span>&copy; 2026 Praneeth Visuals</span>
+            <span>&copy; 2026 Vikash Studios</span>
           </div>
         </div>
       </footer>

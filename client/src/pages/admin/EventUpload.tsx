@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { decode } from "blurhash";
 import {
   ArrowLeft,
+  Check,
   CheckCircle2,
   ExternalLink,
   FolderOpen,
@@ -12,6 +13,7 @@ import {
   QrCode,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import QrCardModal from "../../components/admin/QrCardModal";
 import {
@@ -22,6 +24,7 @@ import {
   type PhotoItem,
 } from "../../lib/api";
 import BulkUploader from "../../components/admin/BulkUploader";
+import ErrorBoundary from "../../components/ErrorBoundary";
 
 function BlurHashCanvas({
   hash,
@@ -71,45 +74,151 @@ export default function EventUpload() {
   const [addingFolder, setAddingFolder] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showQrModal, setShowQrModal] = useState(false);
+  const [selectedPhotoIds, setSelectedPhotoIds] = useState<Set<string>>(new Set());
+  const [previewPhoto, setPreviewPhoto] = useState<PhotoItem | null>(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [faceIndexing, setFaceIndexing] = useState<{
     running: boolean;
+    paused: boolean;
     done: number;
     total: number;
     facesFound: number;
   } | null>(null);
+  const facePausedRef = useRef(false);
+  const faceCancelledRef = useRef(false);
+
+  function toggleSelectPhoto(photoId: string) {
+    setSelectedPhotoIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(photoId)) next.delete(photoId);
+      else next.add(photoId);
+      return next;
+    });
+  }
+
+  function handleSelectAll() {
+    if (selectedPhotoIds.size === photos.length) {
+      setSelectedPhotoIds(new Set());
+    } else {
+      setSelectedPhotoIds(new Set(photos.map((p) => p.id)));
+    }
+  }
+
+  async function handleBulkDelete() {
+    if (!id || selectedPhotoIds.size === 0 || bulkDeleting) return;
+    setBulkDeleting(true);
+    try {
+      const ids = Array.from(selectedPhotoIds);
+      await apiFetch(`/admin/events/${id}/photos/bulk-delete`, {
+        method: "POST",
+        body: JSON.stringify({ photoIds: ids }),
+      });
+      setPhotos((prev) => prev.filter((p) => !selectedPhotoIds.has(p.id)));
+      setSelectedPhotoIds(new Set());
+      void loadEvent();
+    } finally {
+      setBulkDeleting(false);
+    }
+  }
 
   async function handleIndexFaces() {
-    if (!id || photos.length === 0 || faceIndexing?.running) return;
-    setFaceIndexing({ running: true, done: 0, total: photos.length, facesFound: 0 });
-    try {
-      const res = await apiFetch<{ indexedPhotos: number; indexedFaces: number }>(
-        `/admin/events/${id}/index-faces`,
-        { method: "POST" }
+    if (!id || !MEDIA_BASE || faceIndexing?.running) return;
+    facePausedRef.current = false;
+    faceCancelledRef.current = false;
+
+    const unindexed: PhotoItem[] = [];
+    for (let offset = 0; ; offset += 200) {
+      const res = await apiFetch<{ photos: PhotoItem[] }>(
+        `/admin/events/${id}/photos?unindexedOnly=true&limit=200&offset=${offset}`
       );
-      setFaceIndexing({
-        running: false,
-        done: res.indexedPhotos,
-        total: photos.length,
-        facesFound: res.indexedFaces,
-      });
-    } catch {
-      setFaceIndexing({
-        running: false,
-        done: 0,
-        total: photos.length,
-        facesFound: 0,
-      });
+      unindexed.push(...res.photos);
+      if (res.photos.length < 200) break;
     }
+
+    if (unindexed.length === 0) {
+      setFaceIndexing({ running: false, paused: false, done: 0, total: 0, facesFound: 0 });
+      return;
+    }
+
+    setFaceIndexing({
+      running: true,
+      paused: false,
+      done: 0,
+      total: unindexed.length,
+      facesFound: 0,
+    });
+
+    let done = 0;
+    let totalFaces = 0;
+    const CHUNK_SIZE = 25;
+
+    for (let start = 0; start < unindexed.length; start += CHUNK_SIZE) {
+      if (faceCancelledRef.current) break;
+
+      const chunk = unindexed.slice(start, start + CHUNK_SIZE);
+      const entries: Array<{ photoId: string; descriptors: number[][] }> = [];
+
+      for (const p of chunk) {
+        if (faceCancelledRef.current) break;
+        while (facePausedRef.current && !faceCancelledRef.current) {
+          await new Promise((r) => setTimeout(r, 300));
+        }
+        if (faceCancelledRef.current) break;
+
+        try {
+          const res = await apiFetch<{ indexedPhotos: number; indexedFaces: number }>(
+            `/admin/events/${id}/index-faces`,
+            { method: "POST" }
+          );
+          totalFaces = res.indexedFaces;
+          done = res.indexedPhotos;
+          break;
+        } catch {
+          entries.push({ photoId: p.id, descriptors: [] });
+        }
+        done++;
+        setFaceIndexing({
+          running: true,
+          paused: facePausedRef.current,
+          done,
+          total: unindexed.length,
+          facesFound: totalFaces,
+        });
+      }
+
+      if (entries.length > 0) {
+        await apiFetch(`/admin/events/${id}/faces`, {
+          method: "POST",
+          body: JSON.stringify({ entries }),
+        }).catch(() => undefined);
+      }
+    }
+
+    setFaceIndexing((prev) =>
+      prev ? { ...prev, running: false, paused: false } : null
+    );
   }
 
   const loadPhotos = useCallback(
     async (folderId: string | null) => {
       if (!id) return;
-      const query = folderId ? `?folderId=${encodeURIComponent(folderId)}` : "";
-      const res = await apiFetch<{ photos: PhotoItem[] }>(
-        `/admin/events/${id}/photos${query}`
-      );
-      setPhotos(res.photos);
+      const all: PhotoItem[] = [];
+      let offset = 0;
+      const pageSize = 200;
+      while (true) {
+        const params = new URLSearchParams({
+          limit: String(pageSize),
+          offset: String(offset),
+        });
+        if (folderId) params.set("folderId", folderId);
+        const res = await apiFetch<{ photos: PhotoItem[] }>(
+          `/admin/events/${id}/photos?${params.toString()}`
+        );
+        all.push(...res.photos);
+        if (res.photos.length < pageSize) break;
+        offset += pageSize;
+      }
+      setPhotos(all);
     },
     [id]
   );
@@ -248,17 +357,62 @@ export default function EventUpload() {
       </header>
 
       <main className="max-w-6xl mx-auto px-6 py-8 space-y-8">
+        {faceIndexing && faceIndexing.total > 0 && (
+          <div className="bg-zinc-900/80 border border-indigo-500/30 rounded-2xl p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+              <span className="font-mono text-zinc-200 tabular-nums">
+                Indexed {faceIndexing.done} / {faceIndexing.total} ({faceIndexing.facesFound} faces)
+              </span>
+              {faceIndexing.running && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      facePausedRef.current = !facePausedRef.current;
+                      setFaceIndexing((prev) =>
+                        prev ? { ...prev, paused: facePausedRef.current } : null
+                      );
+                    }}
+                    className="px-3 py-1 rounded-lg border border-white/15 bg-zinc-950 text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                  >
+                    {faceIndexing.paused ? "Resume" : "Pause"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      faceCancelledRef.current = true;
+                    }}
+                    className="px-3 py-1 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-indigo-500 transition-all duration-200"
+                style={{
+                  width: `${Math.round((faceIndexing.done / faceIndexing.total) * 100)}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
         {/* Bulk Uploader Card */}
-        <BulkUploader
-          eventId={event.id}
-          folders={event.folders}
-          selectedFolderId={activeFolderId}
-          onFolderChange={setActiveFolderId}
-          onUploadComplete={() => {
-            void loadPhotos(activeFolderId);
-            void loadEvent();
-          }}
-        />
+        <ErrorBoundary>
+          <BulkUploader
+            eventId={event.id}
+            folders={event.folders}
+            selectedFolderId={activeFolderId}
+            onFolderChange={setActiveFolderId}
+            onUploadComplete={() => {
+              void loadPhotos(activeFolderId);
+              void loadEvent();
+            }}
+          />
+        </ErrorBoundary>
 
         {/* Ceremony Folder Tabs + Uploaded Photo Grid */}
         <section className="space-y-5">
@@ -318,6 +472,60 @@ export default function EventUpload() {
             </div>
           </div>
 
+          {photos.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 py-2 px-3.5 bg-bone/50 border border-hairline rounded-sm text-xs">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleSelectAll}
+                  className="inline-flex items-center gap-1.5 font-medium text-ink hover:text-bronze transition-colors cursor-pointer"
+                >
+                  <span
+                    className={`w-4 h-4 rounded-sm border flex items-center justify-center ${
+                      selectedPhotoIds.size === photos.length && photos.length > 0
+                        ? "bg-ink border-ink text-alabaster"
+                        : "border-hairline bg-alabaster"
+                    }`}
+                  >
+                    {selectedPhotoIds.size === photos.length && photos.length > 0 && (
+                      <Check className="w-3 h-3" />
+                    )}
+                  </span>
+                  <span>
+                    {selectedPhotoIds.size === photos.length
+                      ? "Deselect All"
+                      : `Select All (${photos.length})`}
+                  </span>
+                </button>
+                {selectedPhotoIds.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPhotoIds(new Set())}
+                    className="text-stone hover:text-ink underline underline-offset-2 cursor-pointer"
+                  >
+                    Clear ({selectedPhotoIds.size})
+                  </button>
+                )}
+              </div>
+
+              {selectedPhotoIds.size > 0 && (
+                <button
+                  type="button"
+                  disabled={bulkDeleting}
+                  onClick={() => void handleBulkDelete()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-red-700 hover:bg-red-800 text-white text-xs font-medium rounded-sm disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>
+                    {bulkDeleting
+                      ? "Deleting..."
+                      : `Delete Selected (${selectedPhotoIds.size})`}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+
           {photos.length === 0 ? (
             <div className="bg-bone/40 border border-hairline rounded-sm py-20 px-6 text-center space-y-2.5">
               <div className="w-11 h-11 rounded-sm bg-alabaster border border-hairline flex items-center justify-center mx-auto text-stone">
@@ -330,44 +538,72 @@ export default function EventUpload() {
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
-              {photos.map((photo) => (
-                <div
-                  key={photo.id}
-                  className="group relative bg-alabaster border border-hairline rounded-sm overflow-hidden hover:border-ink/35 transition-all"
-                >
-                  <div className="aspect-[4/3] relative overflow-hidden bg-bone">
-                    <BlurHashCanvas
-                      hash={photo.blurhash}
-                      width={photo.width}
-                      height={photo.height}
-                    />
-                    {MEDIA_BASE && (
-                      <img
-                        src={`${MEDIA_BASE}/${photo.thumbKey}`}
-                        alt={photo.originalFilename}
-                        loading="lazy"
-                        className="absolute inset-0 w-full h-full object-cover"
-                        onError={(e) => {
-                          e.currentTarget.style.display = "none";
-                        }}
-                      />
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleDeletePhoto(photo.id)}
-                      title="Delete photo"
-                      className="opacity-0 group-hover:opacity-100 absolute top-2 right-2 p-1.5 bg-ink/80 backdrop-blur text-alabaster rounded-sm hover:bg-red-700 transition-all cursor-pointer"
+              {photos.map((photo) => {
+                const isSelected = selectedPhotoIds.has(photo.id);
+                return (
+                  <div
+                    key={photo.id}
+                    className={`group relative bg-alabaster border rounded-sm overflow-hidden transition-all ${
+                      isSelected
+                        ? "border-bronze ring-1 ring-bronze"
+                        : "border-hairline hover:border-ink/35"
+                    }`}
+                  >
+                    <div
+                      onClick={() => setPreviewPhoto(photo)}
+                      className="aspect-[4/3] relative overflow-hidden bg-bone cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                      <BlurHashCanvas
+                        hash={photo.blurhash}
+                        width={photo.width}
+                        height={photo.height}
+                      />
+                      {MEDIA_BASE && (
+                        <img
+                          src={`${MEDIA_BASE}/${photo.thumbKey}`}
+                          alt={photo.originalFilename}
+                          loading="lazy"
+                          className="absolute inset-0 w-full h-full object-cover"
+                          onError={(e) => {
+                            e.currentTarget.style.display = "none";
+                          }}
+                        />
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSelectPhoto(photo.id);
+                        }}
+                        title={isSelected ? "Deselect photo" : "Select photo"}
+                        className={`absolute top-2 left-2 w-6 h-6 rounded-sm border flex items-center justify-center transition-all cursor-pointer ${
+                          isSelected
+                            ? "bg-bronze border-bronze text-alabaster opacity-100"
+                            : "bg-ink/60 border-white/30 text-alabaster opacity-0 group-hover:opacity-100"
+                        }`}
+                      >
+                        {isSelected && <Check className="w-3.5 h-3.5" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeletePhoto(photo.id);
+                        }}
+                        title="Delete photo"
+                        className="opacity-0 group-hover:opacity-100 absolute top-2 right-2 p-1.5 bg-ink/80 backdrop-blur text-alabaster rounded-sm hover:bg-red-700 transition-all cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="px-3 py-2 bg-alabaster border-t border-hairline flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-mono text-stone truncate">
+                        {photo.originalFilename}
+                      </span>
+                    </div>
                   </div>
-                  <div className="px-3 py-2 bg-alabaster border-t border-hairline flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-mono text-stone truncate">
-                      {photo.originalFilename}
-                    </span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
@@ -380,6 +616,75 @@ export default function EventUpload() {
           slug={event.slug}
           onClose={() => setShowQrModal(false)}
         />
+      )}
+
+      {previewPhoto && (
+        <div
+          onClick={() => setPreviewPhoto(null)}
+          className="fixed inset-0 z-50 bg-darkroom/95 backdrop-blur-sm flex flex-col p-4 sm:p-6"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex items-center justify-between gap-4 pb-4 text-alabaster"
+          >
+            <div className="min-w-0">
+              <div className="font-mono text-xs truncate">
+                {previewPhoto.originalFilename}
+              </div>
+              <div className="text-[11px] text-alabaster/60 font-mono">
+                {previewPhoto.width} &times; {previewPhoto.height}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => toggleSelectPhoto(previewPhoto.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium cursor-pointer ${
+                  selectedPhotoIds.has(previewPhoto.id)
+                    ? "bg-bronze text-alabaster"
+                    : "bg-white/10 text-alabaster hover:bg-white/20"
+                }`}
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>
+                  {selectedPhotoIds.has(previewPhoto.id) ? "Selected" : "Select"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const targetId = previewPhoto.id;
+                  setPreviewPhoto(null);
+                  void handleDeletePhoto(targetId);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-red-700 hover:bg-red-800 text-white text-xs font-medium cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewPhoto(null)}
+                className="p-2 rounded-sm text-alabaster/70 hover:text-alabaster hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex-1 flex items-center justify-center overflow-hidden"
+          >
+            {MEDIA_BASE && (
+              <img
+                src={`${MEDIA_BASE}/${previewPhoto.previewKey}`}
+                alt={previewPhoto.originalFilename}
+                className="max-h-full max-w-full object-contain rounded-xs"
+              />
+            )}
+          </div>
+        </div>
       )}
     </div>
   );
