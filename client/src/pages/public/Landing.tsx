@@ -26,8 +26,12 @@ export default function Landing() {
       {/* Minimal Sticky Header */}
       <header className="sticky top-0 z-30 bg-[#FAF9F6]/90 backdrop-blur-md border-b border-[#E8E5DF]">
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
-          <Link to="/" className="font-serif text-xl tracking-tight text-[#141413]">
-            Mementa
+          <Link to="/" className="flex items-center" aria-label="Mementa Home">
+            <img
+              src="/mementa-logo.png"
+              alt="Mementa"
+              className="h-7 sm:h-8 w-auto mix-blend-multiply"
+            />
           </Link>
 
           <nav className="hidden md:flex items-center gap-8 text-xs font-medium text-[#6B6862]">
@@ -285,7 +289,11 @@ export default function Landing() {
       {/* Minimal Footer */}
       <footer className="border-t border-[#E8E5DF] bg-white">
         <div className="max-w-6xl mx-auto px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#6B6862]">
-          <span className="font-serif text-base text-[#141413]">Mementa</span>
+          <img
+            src="/mementa-logo.png"
+            alt="Mementa"
+            className="h-6 w-auto mix-blend-multiply"
+          />
           <div className="flex items-center gap-6">
             <a href="#" className="hover:text-[#141413]">Client Access</a>
             <Link to="/admin/login" className="hover:text-[#141413]">Studio Sign In</Link>
