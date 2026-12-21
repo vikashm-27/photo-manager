@@ -458,7 +458,7 @@ export default function Gallery() {
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-9 sm:py-12 text-center">
           <p className="text-[10px] uppercase tracking-[0.26em] text-bronze font-medium mb-2">
-            Vikash Studios &middot; Private Proofing
+            Mementa &middot; Private Proofing
           </p>
           <p
             className={`text-[11px] uppercase tracking-[0.2em] font-medium ${
@@ -667,7 +667,7 @@ export default function Gallery() {
               </button>
             </div>
             <p className="text-xs text-stone leading-relaxed">
-              Upload or snap a quick selfie to instantly find every photo you appear in. Your selfie is never saved.
+              Processed in memory only, never saved, and used solely to match your photos in this event. Contact studio support for deletion requests.
             </p>
             {faceError && (
               <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-sm px-3 py-2">

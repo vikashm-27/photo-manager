@@ -1,4 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
+import { eq } from "drizzle-orm";
+import { db } from "../db";
+import { events } from "../db/schema";
 import {
   GALLERY_COOKIE_NAME,
   verifyToken,
@@ -33,6 +36,21 @@ export async function requireGallerySession(
       (slug && payload.slug !== slug)
     ) {
       res.status(401).json({ error: "Invalid gallery session" });
+      return;
+    }
+
+    // Instant PIN revocation check against events.pin_version
+    const [ev] = await db
+      .select({ pinVersion: events.pinVersion })
+      .from(events)
+      .where(eq(events.id, payload.eventId))
+      .limit(1);
+
+    if (
+      !ev ||
+      (payload.pinVersion !== undefined && payload.pinVersion !== ev.pinVersion)
+    ) {
+      res.status(401).json({ error: "Gallery PIN changed. Please re-enter PIN." });
       return;
     }
 

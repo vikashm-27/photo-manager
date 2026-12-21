@@ -32,6 +32,7 @@ export const studios = pgTable(
       .default(5 * 1024 * 1024 * 1024)
       .notNull(),
     eventLimit: integer("event_limit").default(3).notNull(),
+    tokenVersion: integer("token_version").default(1).notNull(),
     lastQuotaAlertPct: integer("last_quota_alert_pct").default(0).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -92,6 +93,7 @@ export const events = pgTable(
     selectionLimit: integer("selection_limit").default(450).notNull(),
     passwordHash: text("password_hash").notNull(),
     galleryPasscode: text("gallery_passcode"),
+    pinVersion: integer("pin_version").default(1).notNull(),
     watermarkEnabled: boolean("watermark_enabled").default(false).notNull(),
     status: eventStatusEnum("status").default("draft").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }),

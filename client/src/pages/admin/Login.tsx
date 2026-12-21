@@ -76,7 +76,7 @@ export default function Login() {
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-black/40" />
         <Link to="/" className="relative font-serif text-2xl tracking-tight">
-          Vikash Studios
+          Mementa
         </Link>
         <div className="relative space-y-2 max-w-sm">
           <p className="text-[11px] uppercase tracking-[0.2em] text-zinc-300">
@@ -93,7 +93,7 @@ export default function Login() {
         <div className="w-full max-w-md space-y-8">
           <div>
             <Link to="/" className="lg:hidden font-serif text-xl text-[#141413] block mb-6">
-              Vikash Studios
+              Mementa
             </Link>
             <h1 className="font-serif text-3xl tracking-tight text-[#141413]">
               {requires2FA ? "Two-factor verification." : "Welcome back."}
@@ -128,7 +128,7 @@ export default function Login() {
                     autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="studio@vikashstudios.com"
+                    placeholder="studio@mementa.com"
                     className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#E8E5DF] rounded-lg focus:outline-none focus:border-[#141413] transition-colors"
                   />
                 </div>

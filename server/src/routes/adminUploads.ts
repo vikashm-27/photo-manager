@@ -10,8 +10,13 @@ import {
   createPresignedGetUrl,
   createPresignedPutUrl,
   deleteR2Objects,
+  headR2Object,
   isR2Configured,
 } from "../lib/r2";
+import { sanitizeFilename } from "../lib/sanitize";
+
+const MAX_OBJECT_BYTES = 15 * 1024 * 1024;
+const ALLOWED_UPLOAD_TYPES = new Set(["image/webp", "image/jpeg"]);
 
 const router = Router();
 router.use(requireAdmin);
@@ -100,7 +105,18 @@ router.post("/:id/uploads/presign", async (req: AuthenticatedRequest, res) => {
   }
 
   const folderId = parsed.data.folderId ?? null;
-  const filenames = Array.from(new Set(parsed.data.files.map((f) => f.filename)));
+  const cleanFiles = parsed.data.files.map((f) => ({
+    ...f,
+    cleanName: sanitizeFilename(f.filename),
+  }));
+  if (cleanFiles.some((f) => !f.cleanName)) {
+    res.status(400).json({
+      error: "Unsafe filename detected. Only letters, numbers, dots, spaces, underscores, and hyphens are allowed.",
+    });
+    return;
+  }
+
+  const filenames = Array.from(new Set(cleanFiles.map((f) => f.cleanName!)));
 
   // Fetch existing photos in this event+folder matching these filenames for (filename, size, mtime) dedupe
   const existingRows = await db
@@ -125,8 +141,9 @@ router.post("/:id/uploads/presign", async (req: AuthenticatedRequest, res) => {
   );
 
   const results = await Promise.all(
-    parsed.data.files.map(async (file) => {
-      const identityKey = `${file.filename}::${file.fileSizeBytes}::${file.lastModifiedMs}`;
+    cleanFiles.map(async (file) => {
+      const safeFilename = file.cleanName!;
+      const identityKey = `${safeFilename}::${file.fileSizeBytes}::${file.lastModifiedMs}`;
       if (existingSet.has(identityKey)) {
         return {
           clientId: file.clientId,
@@ -140,8 +157,8 @@ router.post("/:id/uploads/presign", async (req: AuthenticatedRequest, res) => {
       const previewKey = `studios/${studioId}/events/${eventId}/previews/${photoId}.${ext}`;
 
       const [thumbUploadUrl, previewUploadUrl] = await Promise.all([
-        createPresignedPutUrl(thumbKey, file.contentType, 600),
-        createPresignedPutUrl(previewKey, file.contentType, 600),
+        createPresignedPutUrl(thumbKey, file.contentType, 300),
+        createPresignedPutUrl(previewKey, file.contentType, 300),
       ]);
 
       return {
@@ -179,25 +196,102 @@ router.post("/:id/uploads/confirm", async (req: AuthenticatedRequest, res) => {
     return;
   }
 
-  const rowsToInsert = parsed.data.photos.map((p) => ({
-    id: p.id,
-    studioId,
-    eventId,
-    folderId: p.folderId ?? null,
-    originalFilename: p.originalFilename,
-    thumbKey: p.thumbKey,
-    previewKey: p.previewKey,
-    width: p.width,
-    height: p.height,
-    blurhash: p.blurhash,
-    fileSizeBytes: p.fileSizeBytes,
-    lastModifiedMs: p.lastModifiedMs,
-    status: "ready" as const,
-  }));
+  // Sanitize filenames and verify object keys belong to this studio + event
+  const expectedPrefix = `studios/${studioId}/events/${eventId}/`;
+  const verifiedRows: Array<{
+    id: string;
+    studioId: string;
+    eventId: string;
+    folderId: string | null;
+    originalFilename: string;
+    thumbKey: string;
+    previewKey: string;
+    width: number;
+    height: number;
+    blurhash: string;
+    fileSizeBytes: number;
+    lastModifiedMs: number;
+    status: "ready";
+  }> = [];
+  const allKeysInBatch: string[] = [];
 
-  await db.insert(photos).values(rowsToInsert).onConflictDoNothing();
+  for (const p of parsed.data.photos) {
+    const cleanName = sanitizeFilename(p.originalFilename);
+    if (
+      !cleanName ||
+      !p.thumbKey.startsWith(expectedPrefix) ||
+      !p.previewKey.startsWith(expectedPrefix)
+    ) {
+      res.status(400).json({ error: "Invalid filename or R2 key prefix" });
+      return;
+    }
+    allKeysInBatch.push(p.thumbKey, p.previewKey);
 
-  const addedBytes = rowsToInsert.reduce((sum, p) => sum + (p.fileSizeBytes || 0), 0);
+    let actualBytes = p.fileSizeBytes;
+    if (isR2Configured()) {
+      const [thumbMeta, previewMeta] = await Promise.all([
+        headR2Object(p.thumbKey),
+        headR2Object(p.previewKey),
+      ]);
+
+      if (
+        !thumbMeta ||
+        !previewMeta ||
+        !ALLOWED_UPLOAD_TYPES.has(thumbMeta.contentType || "") ||
+        !ALLOWED_UPLOAD_TYPES.has(previewMeta.contentType || "") ||
+        thumbMeta.contentLength > MAX_OBJECT_BYTES ||
+        previewMeta.contentLength > MAX_OBJECT_BYTES
+      ) {
+        await deleteR2Objects([p.thumbKey, p.previewKey]).catch(() => {});
+        res.status(400).json({
+          error: "Uploaded media failed server-side R2 verification and was removed",
+        });
+        return;
+      }
+      actualBytes = thumbMeta.contentLength + previewMeta.contentLength;
+    }
+
+    verifiedRows.push({
+      id: p.id,
+      studioId,
+      eventId,
+      folderId: p.folderId ?? null,
+      originalFilename: cleanName,
+      thumbKey: p.thumbKey,
+      previewKey: p.previewKey,
+      width: p.width,
+      height: p.height,
+      blurhash: p.blurhash,
+      fileSizeBytes: actualBytes,
+      lastModifiedMs: p.lastModifiedMs,
+      status: "ready" as const,
+    });
+  }
+
+  const addedBytes = verifiedRows.reduce((sum, p) => sum + (p.fileSizeBytes || 0), 0);
+
+  // Re-check studio quota using actual R2 ContentLength bytes
+  const [studio] = await db
+    .select({
+      storageUsedBytes: studios.storageUsedBytes,
+      storageLimitBytes: studios.storageLimitBytes,
+    })
+    .from(studios)
+    .where(eq(studios.id, studioId))
+    .limit(1);
+
+  if (studio && studio.storageUsedBytes + addedBytes > studio.storageLimitBytes) {
+    if (isR2Configured() && allKeysInBatch.length > 0) {
+      await deleteR2Objects(allKeysInBatch).catch(() => {});
+    }
+    res.status(402).json({
+      error: "Storage quota exceeded. Uploaded objects were removed.",
+    });
+    return;
+  }
+
+  await db.insert(photos).values(verifiedRows).onConflictDoNothing();
+
   if (addedBytes > 0) {
     await db
       .update(studios)
@@ -212,7 +306,7 @@ router.post("/:id/uploads/confirm", async (req: AuthenticatedRequest, res) => {
       .where(eq(events.id, eventId));
   }
 
-  res.status(201).json({ confirmed: rowsToInsert.length });
+  res.status(201).json({ confirmed: verifiedRows.length });
 });
 
 router.get("/:id/photos", async (req: AuthenticatedRequest, res) => {
@@ -354,6 +448,9 @@ router.post("/:id/index-faces", async (req, res) => {
   }
 
   const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (process.env.FACE_WORKER_API_KEY) {
+    headers["X-Worker-Api-Key"] = process.env.FACE_WORKER_API_KEY;
+  }
   if (process.env.FACE_SERVICE_SECRET) {
     headers["x-face-secret"] = process.env.FACE_SERVICE_SECRET;
   }

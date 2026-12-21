@@ -90,7 +90,7 @@ export default function QrCardModal({
 
     ctx.fillStyle = "#71717a";
     ctx.font = "18px Georgia, serif";
-    ctx.fillText("Vikash Studios — Atelier", out.width / 2, 1105);
+    ctx.fillText("Mementa — Atelier", out.width / 2, 1105);
 
     const link = document.createElement("a");
     link.download = `${slug}-table-qr.png`;

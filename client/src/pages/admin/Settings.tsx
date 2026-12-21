@@ -192,7 +192,17 @@ export default function Settings() {
             </div>
           </div>
 
-          <div className="pt-2 flex justify-end">
+          <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={async () => {
+                await apiFetch("/admin/auth/logout-all", { method: "POST" });
+                navigate("/login", { replace: true });
+              }}
+              className="px-4 py-2 border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs font-medium rounded-xl hover:bg-rose-500/20 cursor-pointer"
+            >
+              Log out all devices
+            </button>
             <button
               type="submit"
               disabled={saving}

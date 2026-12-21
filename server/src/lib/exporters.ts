@@ -4,11 +4,16 @@ export interface ExportSelectionRow {
   comments: string[];
 }
 
+function stripControls(value: string): string {
+  return value.replace(/[\r\n\x00-\x1f\x7f]/g, " ").trim();
+}
+
 function escapeCsvCell(value: string): string {
-  if (/[",\r\n]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
+  const clean = stripControls(value);
+  if (/[",]/.test(clean)) {
+    return `"${clean.replace(/"/g, '""')}"`;
   }
-  return value;
+  return clean;
 }
 
 export function generateCsv(rows: ExportSelectionRow[]): string {
@@ -24,21 +29,43 @@ export function generateCsv(rows: ExportSelectionRow[]): string {
 }
 
 export function generateTxt(rows: ExportSelectionRow[]): string {
-  return rows.map((r) => r.originalFilename).join("\n");
+  // Neutralize CR/LF and shell metacharacters in exported filename list
+  return rows
+    .map((r) => stripControls(r.originalFilename).replace(/[\\/:*?"<>|%&!^;$`]/g, ""))
+    .filter(Boolean)
+    .join("\n");
+}
+
+export function generateJsonManifest(rows: ExportSelectionRow[]): string {
+  return JSON.stringify(
+    {
+      count: rows.length,
+      generatedAt: new Date().toISOString(),
+      files: rows.map((r) => ({
+        folder: stripControls(r.folderName || "General"),
+        filename: stripControls(r.originalFilename),
+        comments: r.comments.map(stripControls),
+      })),
+    },
+    null,
+    2
+  );
 }
 
 export function generateLightroomFilter(rows: ExportSelectionRow[]): string {
   const baseNames = rows.map((r) => {
-    const dotIdx = r.originalFilename.lastIndexOf(".");
-    return dotIdx > 0 ? r.originalFilename.slice(0, dotIdx) : r.originalFilename;
+    const clean = stripControls(r.originalFilename);
+    const dotIdx = clean.lastIndexOf(".");
+    return dotIdx > 0 ? clean.slice(0, dotIdx) : clean;
   });
   return Array.from(new Set(baseNames)).join(", ");
 }
 
 export function generateWindowsBat(): string {
-  // Reads filenames from selected.txt in the same folder and copies matching name.* (RAW or JPEG)
+  // Safe batch script: disables delayed expansion during variable assignment to prevent ! expansion,
+  // strips unsafe metacharacters, and ignores path traversal.
   return `@echo off
-setlocal enabledelayedexpansion
+setlocal disabledelayedexpansion
 
 if not exist "selected.txt" (
   echo ERROR: Please place selected.txt in the same folder as this script.
@@ -48,31 +75,36 @@ if not exist "selected.txt" (
 
 if not exist "Selected_For_Album" mkdir "Selected_For_Album"
 
-set /a COPIED=0
+set COPIED=0
 for /f "usebackq delims=" %%F in ("selected.txt") do (
-  set "BASE=%%~nF"
-  for /r %%M in ("!BASE!.*") do (
-    if /i not "%%~dpM"=="%~dp0Selected_For_Album\\" (
-      copy /y "%%M" "Selected_For_Album\\" >nul
-      set /a COPIED+=1
+  set "RAW_NAME=%%~nF"
+  setlocal enabledelayedexpansion
+  set "BASE=!RAW_NAME!"
+  if not "!BASE!"=="" (
+    for /r %%M in ("!BASE!.*") do (
+      if /i not "%%~dpM"=="%~dp0Selected_For_Album\\" (
+        copy /y "%%M" "Selected_For_Album\\" >nul
+        set /a COPIED+=1
+      )
     )
   )
+  endlocal & set "COPIED=%COPIED%"
 )
 
-echo Done. Copied !COPIED! matching files into Selected_For_Album.
+echo Done. Copied %COPIED% matching files into Selected_For_Album.
 pause
 `;
 }
 
 export function generateMacCommand(): string {
-  // Double-clickable macOS .command script reading selected.txt and matching name.*
+  // Safe macOS/Linux POSIX shell script: strictly single-quotes/guards filename basenames
   return `#!/bin/bash
-set -e
+set -euo pipefail
 cd "$(dirname "$0")"
 
 if [ ! -f "selected.txt" ]; then
   echo "ERROR: Please place selected.txt in the same folder as this script."
-  read -p "Press Enter to exit..."
+  read -r -p "Press Enter to exit..."
   exit 1
 fi
 
@@ -80,9 +112,12 @@ mkdir -p "Selected_For_Album"
 COPIED=0
 
 while IFS= read -r line || [ -n "$line" ]; do
-  line="$(echo "$line" | tr -d '\r')"
+  line="$(printf '%s' "$line" | tr -d '\\r')"
   [ -z "$line" ] && continue
+  # Strip directory parts and reject unsafe names
+  line="\${line##*/}"
   base="\${line%.*}"
+  [[ "$base" =~ ^[A-Za-z0-9._\\ -]+$ ]] || continue
   while IFS= read -r -d '' match; do
     cp -f "$match" "Selected_For_Album/"
     COPIED=$((COPIED + 1))
@@ -90,6 +125,6 @@ while IFS= read -r line || [ -n "$line" ]; do
 done < "selected.txt"
 
 echo "Done. Copied $COPIED matching files into Selected_For_Album."
-read -p "Press Enter to close..."
+read -r -p "Press Enter to close..."
 `;
 }

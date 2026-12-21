@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { Router } from "express";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { generateSecret, generateURI, verifySync } from "otplib";
 import { z } from "zod";
 import { db } from "../db";
@@ -173,7 +173,7 @@ async function handleSignup(
     return { studio, user };
   });
 
-  const token = await signAdminToken({
+  await issueAdminSession(res, {
     id: result.user.id,
     studioId: result.studio.id,
     email: result.user.email,
@@ -181,7 +181,6 @@ async function handleSignup(
     role: result.user.role,
   });
 
-  res.cookie(ADMIN_COOKIE_NAME, token, getAuthCookieOptions(7 * 24 * 60 * 60 * 1000));
   res.status(201).json({
     user: {
       id: result.user.id,
@@ -197,6 +196,16 @@ async function handleSignup(
 router.post("/signup", signupRateLimiter, handleSignup);
 router.post("/register", signupRateLimiter, handleSignup);
 
+async function getStudioTokenVersion(studioId: string | null): Promise<number | undefined> {
+  if (!studioId) return undefined;
+  const [st] = await db
+    .select({ tokenVersion: studios.tokenVersion })
+    .from(studios)
+    .where(eq(studios.id, studioId))
+    .limit(1);
+  return st?.tokenVersion;
+}
+
 async function issueAdminSession(
   res: import("express").Response,
   user: {
@@ -208,8 +217,9 @@ async function issueAdminSession(
   }
 ) {
   const sessionId = crypto.randomUUID();
+  const tokenVersion = await getStudioTokenVersion(user.studioId);
   const [accessToken, refreshToken] = await Promise.all([
-    signAdminToken({ ...user, sessionId }),
+    signAdminToken({ ...user, sessionId, tokenVersion }),
     signAdminRefreshToken(user.id, sessionId),
   ]);
 
@@ -361,6 +371,7 @@ router.post("/refresh", async (req, res) => {
       return;
     }
 
+    const tokenVersion = await getStudioTokenVersion(user.studioId);
     const nextRefresh = await signAdminRefreshToken(user.id, session.id);
     const nextAccess = await signAdminToken({
       id: user.id,
@@ -369,6 +380,7 @@ router.post("/refresh", async (req, res) => {
       name: user.name,
       role: user.role,
       sessionId: session.id,
+      tokenVersion,
     });
 
     await db
@@ -411,20 +423,31 @@ router.post("/logout", async (req, res) => {
   res.json({ ok: true });
 });
 
-router.post("/revoke-all", requireAdmin, async (req: AuthenticatedRequest, res) => {
+async function handleLogoutAll(req: AuthenticatedRequest, res: import("express").Response) {
   await db
     .update(adminSessions)
     .set({ revokedAt: new Date() })
     .where(and(eq(adminSessions.userId, req.user!.id), isNull(adminSessions.revokedAt)));
+
+  if (req.user?.studioId) {
+    await db
+      .update(studios)
+      .set({ tokenVersion: sql`${studios.tokenVersion} + 1` })
+      .where(eq(studios.id, req.user.studioId));
+  }
+
   res.clearCookie(ADMIN_COOKIE_NAME, getAuthCookieOptions(0));
   res.clearCookie(ADMIN_REFRESH_COOKIE_NAME, getAuthCookieOptions(0));
   res.json({ ok: true });
-});
+}
+
+router.post("/revoke-all", requireAdmin, handleLogoutAll);
+router.post("/logout-all", requireAdmin, handleLogoutAll);
 
 router.post("/2fa/setup", requireAdmin, async (req: AuthenticatedRequest, res) => {
   const secret = generateSecret();
   const otpauthUrl = generateURI({
-    issuer: "Vikash Studios",
+    issuer: "Mementa",
     label: req.user!.email,
     secret,
   });
@@ -465,6 +488,14 @@ router.post("/2fa/verify", requireAdmin, async (req: AuthenticatedRequest, res) 
     .set({ totpEnabled: true })
     .where(eq(users.id, req.user!.id));
 
+  if (req.user?.studioId) {
+    await db
+      .update(studios)
+      .set({ tokenVersion: sql`${studios.tokenVersion} + 1` })
+      .where(eq(studios.id, req.user.studioId));
+  }
+
+  await issueAdminSession(res, req.user!);
   res.json({ ok: true, totpEnabled: true });
 });
 

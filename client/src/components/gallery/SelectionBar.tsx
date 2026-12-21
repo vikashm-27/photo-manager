@@ -221,7 +221,7 @@ export default function SelectionBar({
               <strong className="font-semibold text-ink tabular-nums">
                 {selectionLimit}
               </strong>{" "}
-              photos. Submitting locks your choices and notifies Vikash Studios to begin
+              photos. Submitting locks your choices and notifies Mementa to begin
               designing your album.
             </p>
 

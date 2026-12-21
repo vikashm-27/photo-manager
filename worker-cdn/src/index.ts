@@ -84,10 +84,10 @@ async function verifyHs256Jwt(token: string, secret: string): Promise<SessionPay
     if (payload.exp && Date.now() / 1000 > payload.exp) {
       return null;
     }
-    if (payload.iss && payload.iss !== "vikash-studios-api") {
+    if (payload.iss && payload.iss !== "mementa-api") {
       return null;
     }
-    if (payload.aud && payload.aud !== "vikash-studios-web") {
+    if (payload.aud && payload.aud !== "mementa-web") {
       return null;
     }
     return payload;
@@ -169,7 +169,8 @@ export default {
     const cached = await cache.match(cacheKey);
     if (cached) {
       const headers = new Headers(cached.headers);
-      headers.set("Cache-Control", "private, max-age=31536000, immutable");
+      headers.set("Cache-Control", "private, max-age=3600");
+      headers.set("X-Content-Type-Options", "nosniff");
       headers.set("X-Edge-Cache", "HIT");
       for (const [k, v] of Object.entries(corsHeaders)) {
         headers.set(k, v);
@@ -201,14 +202,14 @@ export default {
     });
     ctx.waitUntil(cache.put(cacheKey, edgeResponse));
 
-    // Return `private` header to browser (0ms local disk cache, view-only without Content-Disposition: attachment)
+    // Return `private` header to browser (view-only without Content-Disposition: attachment)
     return new Response(request.method === "HEAD" ? null : browserBody, {
       status: 200,
       headers: {
         "Content-Type": contentType,
-        "Cache-Control": "private, max-age=31536000, immutable",
-        "ETag": obj.httpEtag,
+        "Cache-Control": "private, max-age=3600",
         "X-Content-Type-Options": "nosniff",
+        "ETag": obj.httpEtag,
         "X-Edge-Cache": "MISS",
         ...corsHeaders,
       },

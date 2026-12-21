@@ -7,8 +7,8 @@ export const ADMIN_COOKIE_NAME = "admin_session";
 export const ADMIN_REFRESH_COOKIE_NAME = "admin_refresh";
 export const GALLERY_COOKIE_NAME = "gallery_session";
 
-export const JWT_ISSUER = "vikash-studios-api";
-export const JWT_AUDIENCE = "vikash-studios-web";
+export const JWT_ISSUER = "mementa-api";
+export const JWT_AUDIENCE = "mementa-web";
 
 export interface AdminTokenPayload extends JWTPayload {
   type: "admin";
@@ -18,6 +18,7 @@ export interface AdminTokenPayload extends JWTPayload {
   name: string;
   role: "admin" | "staff" | "super_admin";
   sid?: string;
+  tokenVersion?: number;
 }
 
 export interface AdminRefreshPayload extends JWTPayload {
@@ -31,6 +32,7 @@ export interface GalleryTokenPayload extends JWTPayload {
   studioId: string | null;
   eventId: string;
   slug: string;
+  pinVersion?: number;
 }
 
 function getSecretKey(): Uint8Array {
@@ -48,6 +50,7 @@ export async function signAdminToken(user: {
   name: string;
   role: "admin" | "staff" | "super_admin";
   sessionId?: string;
+  tokenVersion?: number;
 }): Promise<string> {
   return new SignJWT({
     type: "admin",
@@ -56,6 +59,7 @@ export async function signAdminToken(user: {
     name: user.name,
     role: user.role,
     ...(user.sessionId ? { sid: user.sessionId } : {}),
+    ...(user.tokenVersion !== undefined ? { tokenVersion: user.tokenVersion } : {}),
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuer(JWT_ISSUER)
@@ -87,19 +91,21 @@ export async function signGalleryToken(gallery: {
   studioId: string | null;
   eventId: string;
   slug: string;
+  pinVersion?: number;
 }): Promise<string> {
   return new SignJWT({
     type: "gallery",
     studioId: gallery.studioId,
     eventId: gallery.eventId,
     slug: gallery.slug,
+    ...(gallery.pinVersion !== undefined ? { pinVersion: gallery.pinVersion } : {}),
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuer(JWT_ISSUER)
     .setAudience(JWT_AUDIENCE)
     .setSubject(gallery.eventId)
     .setIssuedAt()
-    .setExpirationTime("30d")
+    .setExpirationTime("12h")
     .sign(getSecretKey());
 }
 

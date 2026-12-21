@@ -9,12 +9,14 @@ import { comments, events, folders, photos, selections, studios } from "../db/sc
 import { hashPassword } from "../lib/auth";
 import {
   generateCsv,
+  generateJsonManifest,
   generateLightroomFilter,
   generateMacCommand,
   generateTxt,
   generateWindowsBat,
   type ExportSelectionRow,
 } from "../lib/exporters";
+import { sanitizeLog } from "../lib/sanitize";
 import { createPresignedPutUrl, deleteR2Objects, isR2Configured } from "../lib/r2";
 import { requireAdmin, type AuthenticatedRequest } from "../middleware/requireAdmin";
 
@@ -30,7 +32,7 @@ const createEventSchema = z.object({
   clientName: z.string().min(1, "Client name is required").max(160),
   eventDate: z.string().max(40).optional().nullable(),
   selectionLimit: z.number().int().min(1).max(10000).default(450),
-  password: z.string().min(4, "Gallery password must be at least 4 characters"),
+  password: z.string().min(6, "Gallery PIN must be at least 6 characters"),
   expiresAt: z.string().datetime().optional().nullable(),
   folders: z.array(z.string().trim().min(1).max(80)).optional(),
 });
@@ -41,7 +43,7 @@ const updateEventSchema = z.object({
   eventDate: z.string().max(40).optional().nullable(),
   selectionLimit: z.number().int().min(1).max(10000).optional(),
   status: z.enum(["draft", "ready", "submitted", "locked"]).optional(),
-  password: z.string().min(4).optional(),
+  password: z.string().min(6, "Gallery PIN must be at least 6 characters").optional(),
   expiresAt: z.string().datetime().optional().nullable(),
 });
 
@@ -282,6 +284,7 @@ router.patch("/:id", async (req: AuthenticatedRequest, res) => {
   if (data.password !== undefined) {
     updates.passwordHash = await hashPassword(data.password);
     updates.galleryPasscode = data.password;
+    updates.pinVersion = sql`${events.pinVersion} + 1`;
   }
 
   const [updated] = await db
@@ -503,12 +506,19 @@ router.get("/:id/export", async (req, res) => {
   }
 
   const rows: ExportSelectionRow[] = await getEventExportRows(eventId);
-  const safeName = event.slug;
+  const safeName = sanitizeLog(event.slug).replace(/[^A-Za-z0-9_-]/g, "") || "event";
 
   if (format === "csv") {
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${safeName}-selected.csv"`);
     res.send(generateCsv(rows));
+    return;
+  }
+
+  if (format === "json") {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${safeName}-selected.json"`);
+    res.send(generateJsonManifest(rows));
     return;
   }
 

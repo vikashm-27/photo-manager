@@ -2,6 +2,7 @@ import {
   S3Client,
   PutObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
 } from "@aws-sdk/client-s3";
@@ -46,7 +47,7 @@ export function getR2Bucket(): string {
 export async function createPresignedPutUrl(
   key: string,
   contentType: string,
-  expiresInSeconds = 600
+  expiresInSeconds = 300
 ): Promise<string> {
   const client = getR2Client();
   const command = new PutObjectCommand({
@@ -68,6 +69,26 @@ export async function createPresignedGetUrl(
     Key: key,
   });
   return getSignedUrl(client, command, { expiresIn: expiresInSeconds });
+}
+
+export async function headR2Object(
+  key: string
+): Promise<{ contentLength: number; contentType: string | undefined } | null> {
+  try {
+    const client = getR2Client();
+    const res = await client.send(
+      new HeadObjectCommand({
+        Bucket: getR2Bucket(),
+        Key: key,
+      })
+    );
+    return {
+      contentLength: res.ContentLength ?? 0,
+      contentType: res.ContentType,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function getR2Object(key: string) {

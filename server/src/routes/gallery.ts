@@ -36,6 +36,16 @@ const verifyRateLimiter = rateLimit({
   message: { error: "Too many password attempts. Please wait 15 minutes." },
 });
 
+const verifyEventRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `event:${req.params.slug || ""}`,
+  message: { error: "Too many failed unlock attempts on this gallery. Please try again later." },
+});
+
 const faceSearchRateLimiter = rateLimit({
   windowMs: 5 * 60 * 1000,
   max: 10,
@@ -81,7 +91,7 @@ router.get("/:slug/public-info", async (req, res) => {
   });
 });
 
-router.post("/:slug/verify", verifyRateLimiter, async (req, res) => {
+router.post("/:slug/verify", verifyRateLimiter, verifyEventRateLimiter, async (req, res) => {
   const slug = String(req.params.slug);
   const parsed = z
     .object({ password: z.string().min(1, "Password is required") })
@@ -114,11 +124,16 @@ router.post("/:slug/verify", verifyRateLimiter, async (req, res) => {
     return;
   }
 
-  const token = await signGalleryToken({ studioId: event.studioId, eventId: event.id, slug: event.slug });
+  const token = await signGalleryToken({
+    studioId: event.studioId,
+    eventId: event.id,
+    slug: event.slug,
+    pinVersion: event.pinVersion,
+  });
   res.cookie(
     GALLERY_COOKIE_NAME,
     token,
-    getAuthCookieOptions(30 * 24 * 60 * 60 * 1000)
+    getAuthCookieOptions(12 * 60 * 60 * 1000)
   );
   res.json({ ok: true, eventId: event.id });
 });

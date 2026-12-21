@@ -70,7 +70,7 @@ export default function Signup() {
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-black/40" />
         <Link to="/" className="relative font-serif text-2xl tracking-tight">
-          Vikash Studios
+          Mementa
         </Link>
         <div className="relative space-y-2 max-w-sm">
           <p className="text-[11px] uppercase tracking-[0.2em] text-zinc-300">
@@ -87,7 +87,7 @@ export default function Signup() {
         <div className="w-full max-w-md space-y-7">
           <div>
             <Link to="/" className="lg:hidden font-serif text-xl text-[#141413] block mb-6">
-              Vikash Studios
+              Mementa
             </Link>
             <h1 className="font-serif text-3xl tracking-tight text-[#141413]">
               Create your studio.
@@ -129,11 +129,11 @@ export default function Signup() {
                 required
                 value={studioName}
                 onChange={(e) => setStudioName(e.target.value)}
-                placeholder="Vikash Studios"
+                placeholder="Mementa"
                 className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#E8E5DF] rounded-lg focus:outline-none focus:border-[#141413]"
               />
               <p className="text-[11px] text-[#6B6862] mt-1 font-mono">
-                gallery.vikashstudios.com/s/{slug}
+                gallery.mementa.com/s/{slug}
               </p>
             </div>
 
@@ -169,7 +169,7 @@ export default function Signup() {
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="vikash@vikashstudios.com"
+                placeholder="vikash@mementa.com"
                 className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#E8E5DF] rounded-lg focus:outline-none focus:border-[#141413]"
               />
             </div>

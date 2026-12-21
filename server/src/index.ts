@@ -39,6 +39,29 @@ app.use(
   })
 );
 
+app.use((req, res, next) => {
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
+    const originHeader = req.headers.origin;
+    const refererHeader = req.headers.referer;
+    if (originHeader && !allowedOrigins.includes(originHeader)) {
+      res.status(403).json({ error: "Cross-origin request forbidden" });
+      return;
+    }
+    if (!originHeader && refererHeader) {
+      try {
+        if (!allowedOrigins.includes(new URL(refererHeader).origin)) {
+          res.status(403).json({ error: "Cross-origin referer forbidden" });
+          return;
+        }
+      } catch {
+        res.status(403).json({ error: "Invalid referer" });
+        return;
+      }
+    }
+  }
+  next();
+});
+
 app.use(
   cors({
     origin: (origin, callback) => {
@@ -53,7 +76,7 @@ app.use(
 );
 
 app.use(cookieParser());
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "100kb" }));
 
 const generalApiLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -70,16 +93,15 @@ app.get("/health", (_req, res) => {
 });
 
 app.get("/api/health", (_req, res) => {
-  res.json({ ok: true, service: "vikash-studios-api" });
+  res.json({ ok: true, service: "mementa-api" });
 });
 
 app.use("/api/auth", authRoutes);
 app.use("/api/admin/auth", authRoutes);
-app.use("/api/admin/auth", authRoutes);
-app.use("/api/admin/events", adminEventsRoutes);
-app.use("/api/admin/events", adminUploadsRoutes);
+app.use("/api/admin/events", express.json({ limit: "1mb" }), adminEventsRoutes);
+app.use("/api/admin/events", express.json({ limit: "1mb" }), adminUploadsRoutes);
 app.use("/api/super-admin", superAdminRoutes);
-app.use("/api/gallery", galleryRoutes);
+app.use("/api/gallery", express.json({ limit: "1mb" }), galleryRoutes);
 
 app.use(
   (

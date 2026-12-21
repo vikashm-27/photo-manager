@@ -218,10 +218,10 @@ export default function EventsList() {
             <Link
               to="/"
               className="flex items-baseline gap-2"
-              title="Vikash Studios Home"
+              title="Mementa Home"
             >
               <span className="font-serif text-xl tracking-tight text-ink">
-                Vikash Studios
+                Mementa
               </span>
               <span className="hidden sm:inline text-[11px] uppercase tracking-[0.2em] text-stone">
                 Workspace
@@ -615,15 +615,15 @@ export default function EventsList() {
                         <div className="flex items-center gap-2 pt-1.5 border-t border-hairline">
                           <input
                             type="text"
-                            minLength={4}
+                            minLength={6}
                             value={passcodeInput}
                             onChange={(e) => setPasscodeInput(e.target.value)}
-                            placeholder="New password (min 4 chars)"
+                            placeholder="New PIN (min 6 chars)"
                             className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-alabaster border border-hairline rounded-sm text-ink focus:outline-none focus:border-ink"
                           />
                           <button
                             type="button"
-                            disabled={savingPasscode || passcodeInput.trim().length < 4}
+                            disabled={savingPasscode || passcodeInput.trim().length < 6}
                             onClick={() => void handleSavePasscode(activeEv)}
                             className="px-3 py-1.5 bg-ink text-alabaster text-[11px] font-medium rounded-sm hover:bg-ink/90 disabled:opacity-40 cursor-pointer"
                           >
@@ -1103,10 +1103,10 @@ export default function EventsList() {
                   <input
                     type="text"
                     required
-                    minLength={4}
+                    minLength={6}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Min 4 chars"
+                    placeholder="Min 6 chars"
                     className="w-full px-3.5 py-2.5 text-sm border border-hairline rounded-sm bg-alabaster text-ink placeholder:text-stone/50 focus:outline-none focus:border-ink transition-colors"
                   />
                 </div>

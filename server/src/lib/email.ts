@@ -9,7 +9,7 @@ interface SendEmailOptions {
 
 async function sendEmail(opts: SendEmailOptions): Promise<void> {
   const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.EMAIL_FROM || `${BRAND_NAME} <noreply@vikashstudios.com>`;
+  const from = process.env.EMAIL_FROM || `${BRAND_NAME} <noreply@mementa.com>`;
   if (!apiKey) {
     console.log("[email] RESEND_API_KEY not set; skipping email:", {
       to: opts.to,

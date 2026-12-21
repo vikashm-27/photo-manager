@@ -2,6 +2,7 @@ import { encode } from "blurhash";
 import { heicTo } from "heic-to/next";
 
 const ALLOWED_EXT = /\.(jpe?g|png|webp|avif|bmp|gif|heic|heif)$/i;
+const SAFE_FILENAME_RE = /^[A-Za-z0-9._ -]+$/;
 const HEIC_EXT = /\.(heic|heif)$/i;
 const RAW_EXT = /\.(cr2|cr3|nef|arw|dng|raf|orf)$/i;
 const MAX_FILE_SIZE_BYTES = 60 * 1024 * 1024;
@@ -65,6 +66,24 @@ function resizeDimensions(
 
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const { id, file } = event.data;
+  const baseName = file.name.trim();
+
+  if (
+    !baseName ||
+    baseName.length > 255 ||
+    baseName.includes("/") ||
+    baseName.includes("\\") ||
+    baseName.includes("..") ||
+    !SAFE_FILENAME_RE.test(baseName)
+  ) {
+    const msg: WorkerFailure = {
+      id,
+      ok: false,
+      error: "Unsafe filename — only letters, numbers, dots, spaces, underscores, and hyphens are allowed.",
+    };
+    self.postMessage(msg);
+    return;
+  }
 
   if (file.size > MAX_FILE_SIZE_BYTES) {
     const msg: WorkerFailure = {
