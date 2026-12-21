@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import {
   apiFetch,
+  buildMediaUrl,
   MEDIA_BASE,
   type GalleryComment,
   type GalleryPhoto,
@@ -98,7 +99,7 @@ export default function LightboxViewer({
       const target = photos[idx];
       if (!target) continue;
       const img = new Image();
-      img.src = `${MEDIA_BASE}/${target.previewKey}`;
+      img.src = buildMediaUrl(target.previewKey, slug);
     }
   }, [currentIndex, photos]);
 
@@ -298,7 +299,7 @@ export default function LightboxViewer({
                 <div className="relative flex items-center justify-center bg-darkroom rounded-sm overflow-hidden">
                   {MEDIA_BASE && (
                     <img
-                      src={`${MEDIA_BASE}/${item.previewKey}`}
+                      src={buildMediaUrl(item.previewKey, slug)}
                       alt={item.originalFilename}
                       draggable={false}
                       className="max-h-[calc(100vh-16rem)] w-full object-contain"
@@ -345,7 +346,7 @@ export default function LightboxViewer({
           </div>
         ) : MEDIA_BASE ? (
           <img
-            src={`${MEDIA_BASE}/${photo.previewKey}`}
+            src={buildMediaUrl(photo.previewKey, slug)}
             alt={photo.originalFilename}
             draggable={false}
             onClick={() => setZoomed((z) => !z)}
@@ -449,7 +450,7 @@ export default function LightboxViewer({
                 }`}
               >
                 <img
-                  src={`${MEDIA_BASE}/${item.thumbKey}`}
+                  src={buildMediaUrl(item.thumbKey, slug)}
                   alt={item.originalFilename}
                   loading="lazy"
                   className="w-full h-full object-cover"

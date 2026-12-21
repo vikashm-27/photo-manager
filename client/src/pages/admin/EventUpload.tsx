@@ -5,6 +5,8 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   FolderOpen,
   FolderPlus,
@@ -16,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import QrCardModal from "../../components/admin/QrCardModal";
+import { extractFaceDescriptorsFromUrl } from "../../lib/faceAi";
 import {
   apiFetch,
   ApiError,
@@ -166,13 +169,11 @@ export default function EventUpload() {
         if (faceCancelledRef.current) break;
 
         try {
-          const res = await apiFetch<{ indexedPhotos: number; indexedFaces: number }>(
-            `/admin/events/${id}/index-faces`,
-            { method: "POST" }
+          const descriptors = await extractFaceDescriptorsFromUrl(
+            `${MEDIA_BASE}/${p.thumbKey}`
           );
-          totalFaces = res.indexedFaces;
-          done = res.indexedPhotos;
-          break;
+          totalFaces += descriptors.length;
+          entries.push({ photoId: p.id, descriptors });
         } catch {
           entries.push({ photoId: p.id, descriptors: [] });
         }
@@ -223,19 +224,22 @@ export default function EventUpload() {
     [id]
   );
 
-  const loadEvent = useCallback(async () => {
-    if (!id) return;
-    try {
-      const res = await apiFetch<{ event: EventItem }>(`/admin/events/${id}`);
-      setEvent(res.event);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        navigate("/login", { replace: true });
+  const loadEvent = useCallback(
+    async (isBackground = false) => {
+      if (!id) return;
+      try {
+        const res = await apiFetch<{ event: EventItem }>(`/admin/events/${id}`);
+        setEvent(res.event);
+      } catch (err) {
+        if (!isBackground && err instanceof ApiError && err.status === 401) {
+          navigate("/login", { replace: true });
+        }
+      } finally {
+        setLoading(false);
       }
-    } finally {
-      setLoading(false);
-    }
-  }, [id, navigate]);
+    },
+    [id, navigate]
+  );
 
   useEffect(() => {
     void loadEvent();
@@ -244,6 +248,23 @@ export default function EventUpload() {
   useEffect(() => {
     void loadPhotos(activeFolderId);
   }, [activeFolderId, loadPhotos]);
+
+  useEffect(() => {
+    if (!previewPhoto) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setPreviewPhoto(null);
+      } else if (e.key === "ArrowLeft") {
+        const idx = photos.findIndex((p) => p.id === previewPhoto!.id);
+        if (idx > 0) setPreviewPhoto(photos[idx - 1]);
+      } else if (e.key === "ArrowRight") {
+        const idx = photos.findIndex((p) => p.id === previewPhoto!.id);
+        if (idx >= 0 && idx < photos.length - 1) setPreviewPhoto(photos[idx + 1]);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [previewPhoto, photos]);
 
   async function handleAddFolder() {
     if (!id || !newFolderName.trim() || addingFolder) return;
@@ -409,7 +430,7 @@ export default function EventUpload() {
             onFolderChange={setActiveFolderId}
             onUploadComplete={() => {
               void loadPhotos(activeFolderId);
-              void loadEvent();
+              void loadEvent(true);
             }}
           />
         </ErrorBoundary>
@@ -618,74 +639,121 @@ export default function EventUpload() {
         />
       )}
 
-      {previewPhoto && (
-        <div
-          onClick={() => setPreviewPhoto(null)}
-          className="fixed inset-0 z-50 bg-darkroom/95 backdrop-blur-sm flex flex-col p-4 sm:p-6"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="flex items-center justify-between gap-4 pb-4 text-alabaster"
-          >
-            <div className="min-w-0">
-              <div className="font-mono text-xs truncate">
-                {previewPhoto.originalFilename}
-              </div>
-              <div className="text-[11px] text-alabaster/60 font-mono">
-                {previewPhoto.width} &times; {previewPhoto.height}
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => toggleSelectPhoto(previewPhoto.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium cursor-pointer ${
-                  selectedPhotoIds.has(previewPhoto.id)
-                    ? "bg-bronze text-alabaster"
-                    : "bg-white/10 text-alabaster hover:bg-white/20"
-                }`}
-              >
-                <Check className="w-3.5 h-3.5" />
-                <span>
-                  {selectedPhotoIds.has(previewPhoto.id) ? "Selected" : "Select"}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const targetId = previewPhoto.id;
-                  setPreviewPhoto(null);
-                  void handleDeletePhoto(targetId);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-red-700 hover:bg-red-800 text-white text-xs font-medium cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPreviewPhoto(null)}
-                className="p-2 rounded-sm text-alabaster/70 hover:text-alabaster hover:bg-white/10 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-          </div>
+      {previewPhoto && (() => {
+        const currentIdx = photos.findIndex((p) => p.id === previewPhoto.id);
+        const hasPrev = currentIdx > 0;
+        const hasNext = currentIdx >= 0 && currentIdx < photos.length - 1;
+        const isSelected = selectedPhotoIds.has(previewPhoto.id);
 
+        return (
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="flex-1 flex items-center justify-center overflow-hidden"
+            onClick={() => setPreviewPhoto(null)}
+            className="fixed inset-0 z-50 bg-zinc-950/95 backdrop-blur-md flex flex-col p-4 sm:p-6 text-white"
           >
-            {MEDIA_BASE && (
-              <img
-                src={`${MEDIA_BASE}/${previewPhoto.previewKey}`}
-                alt={previewPhoto.originalFilename}
-                className="max-h-full max-w-full object-contain rounded-xs"
-              />
-            )}
+            {/* Top Bar */}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="flex items-center justify-between gap-4 pb-4 border-b border-white/10"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setPreviewPhoto(null)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/10 hover:bg-white/20 text-white text-xs font-medium border border-white/10 transition-colors shrink-0 cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back</span>
+                </button>
+                <div className="min-w-0">
+                  <div className="font-mono text-xs text-zinc-100 truncate">
+                    {previewPhoto.originalFilename}
+                  </div>
+                  <div className="text-[11px] text-zinc-400 font-mono tabular-nums">
+                    {currentIdx >= 0 ? `${currentIdx + 1} / ${photos.length} • ` : ""}
+                    {previewPhoto.width} &times; {previewPhoto.height}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => toggleSelectPhoto(previewPhoto.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+                    isSelected
+                      ? "bg-amber-600 border-amber-500 text-white"
+                      : "bg-white/10 border-white/15 text-white hover:bg-white/20"
+                  }`}
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{isSelected ? "Selected" : "Select"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = previewPhoto.id;
+                    const nextPhoto = hasNext
+                      ? photos[currentIdx + 1]
+                      : hasPrev
+                        ? photos[currentIdx - 1]
+                        : null;
+                    setPreviewPhoto(nextPhoto);
+                    void handleDeletePhoto(targetId);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-red-600 hover:bg-red-700 text-white text-xs font-medium transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewPhoto(null)}
+                  title="Close (Esc)"
+                  className="p-2 rounded-md bg-white/10 hover:bg-white/20 text-white border border-white/10 transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Main Stage with Previous / Next Controls */}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative flex-1 flex items-center justify-center overflow-hidden pt-4"
+            >
+              <button
+                type="button"
+                disabled={!hasPrev}
+                onClick={() => hasPrev && setPreviewPhoto(photos[currentIdx - 1])}
+                title="Previous (←)"
+                className="absolute left-2 sm:left-4 z-10 inline-flex items-center gap-1 px-3 py-2.5 rounded-full bg-zinc-900/90 hover:bg-zinc-800 text-white border border-white/15 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer shadow-lg"
+              >
+                <ChevronLeft className="w-5 h-5" />
+                <span className="hidden sm:inline text-xs font-medium pr-1">Prev</span>
+              </button>
+
+              {MEDIA_BASE && (
+                <img
+                  src={`${MEDIA_BASE}/${previewPhoto.previewKey}`}
+                  alt={previewPhoto.originalFilename}
+                  className="max-h-full max-w-full object-contain rounded-xs px-12 sm:px-24"
+                />
+              )}
+
+              <button
+                type="button"
+                disabled={!hasNext}
+                onClick={() => hasNext && setPreviewPhoto(photos[currentIdx + 1])}
+                title="Next (→)"
+                className="absolute right-2 sm:right-4 z-10 inline-flex items-center gap-1 px-3 py-2.5 rounded-full bg-zinc-900/90 hover:bg-zinc-800 text-white border border-white/15 disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer shadow-lg"
+              >
+                <span className="hidden sm:inline text-xs font-medium pl-1">Next</span>
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

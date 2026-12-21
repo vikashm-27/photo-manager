@@ -284,6 +284,7 @@ export default function BulkUploader({
       });
     }
 
+    let anyConfirmed = false;
     try {
       type PreparedBatch = {
         batchFolderId: string | null;
@@ -492,7 +493,7 @@ export default function BulkUploader({
                   for (const cid of confirmedClientIds) {
                     updateItem(cid, { status: "done" });
                   }
-                  onUploadComplete();
+                  anyConfirmed = true;
                 } catch (err) {
                   const msg = err instanceof Error ? err.message : "Failed to save batch";
                   for (const cid of confirmedClientIds) {
@@ -510,6 +511,9 @@ export default function BulkUploader({
       for (const w of workers) w.terminate();
       runningRef.current = false;
       setIsRunning(false);
+      if (anyConfirmed) {
+        onUploadComplete();
+      }
     }
   }
 

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { decode } from "blurhash";
 import { Heart, MessageSquare } from "lucide-react";
-import { MEDIA_BASE, type GalleryPhoto } from "../../lib/api";
+import { buildMediaUrl, MEDIA_BASE, type GalleryPhoto } from "../../lib/api";
 
 interface MasonryGridProps {
   slug: string;
@@ -194,7 +194,7 @@ export default function MasonryGrid({
 
                   {MEDIA_BASE && (
                     <img
-                      src={`${MEDIA_BASE}/${photo.thumbKey}`}
+                      src={buildMediaUrl(photo.thumbKey, slug)}
                       alt={photo.originalFilename}
                       loading="lazy"
                       draggable={false}

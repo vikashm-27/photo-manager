@@ -135,7 +135,7 @@ router.post("/:slug/verify", verifyRateLimiter, verifyEventRateLimiter, async (r
     token,
     getAuthCookieOptions(12 * 60 * 60 * 1000)
   );
-  res.json({ ok: true, eventId: event.id });
+  res.json({ ok: true, eventId: event.id, token });
 });
 
 router.get("/:slug/meta", requireGallerySession, async (req: GalleryRequest, res) => {

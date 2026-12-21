@@ -20,7 +20,12 @@ export async function requireGallerySession(
   res: Response,
   next: NextFunction
 ): Promise<void> {
-  const token = req.cookies?.[GALLERY_COOKIE_NAME];
+  const authHeader = req.headers.authorization;
+  const bearerToken =
+    authHeader && authHeader.startsWith("Bearer ")
+      ? authHeader.slice(7).trim()
+      : "";
+  const token = req.cookies?.[GALLERY_COOKIE_NAME] || bearerToken;
   const slug = String(req.params.slug || "");
 
   if (!token) {

@@ -4,12 +4,14 @@ import { Camera, Eye, EyeOff, Lock, Moon, Sparkles, Sun, X, Zap } from "lucide-r
 import {
   apiFetch,
   ApiError,
+  setGalleryToken,
   type GalleryMeta,
   type GalleryPhoto,
 } from "../../lib/api";
 import MasonryGrid from "../../components/gallery/MasonryGrid";
 import SelectionBar from "../../components/gallery/SelectionBar";
 import LightboxViewer from "../../components/gallery/LightboxViewer";
+import { extractSelfieDescriptor } from "../../lib/faceAi";
 
 type FilterMode = "all" | "selected" | "unreviewed";
 
@@ -159,10 +161,16 @@ export default function Gallery() {
     setAuthError(null);
     setVerifying(true);
     try {
-      await apiFetch(`/gallery/${slug}/verify`, {
-        method: "POST",
-        body: JSON.stringify({ password: targetPassword }),
-      });
+      const verifyRes = await apiFetch<{ ok: boolean; eventId: string; token?: string }>(
+        `/gallery/${slug}/verify`,
+        {
+          method: "POST",
+          body: JSON.stringify({ password: targetPassword }),
+        }
+      );
+      if (verifyRes.token) {
+        setGalleryToken(slug, verifyRes.token);
+      }
       await loadMeta();
     } catch (err) {
       setAuthError(err instanceof ApiError ? err.message : "Verification failed");
@@ -416,12 +424,16 @@ export default function Gallery() {
     setFaceError(null);
     setFaceSearching(true);
     try {
-      const imageBase64 = await fileToResizedBase64(file, 1024);
+      const descriptor = await extractSelfieDescriptor(file);
+      if (!descriptor) {
+        setFaceError("No clear face detected in this selfie. Please try a well-lit front-facing photo.");
+        return;
+      }
       const res = await apiFetch<{ photoIds: string[]; indexedTotal: number }>(
         `/gallery/${slug}/face-search`,
         {
           method: "POST",
-          body: JSON.stringify({ imageBase64 }),
+          body: JSON.stringify({ descriptor }),
         }
       );
       if (res.indexedTotal === 0) {

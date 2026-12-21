@@ -82,7 +82,7 @@ app.use(express.json({ limit: "100kb" }));
 
 const generalApiLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 120,
+  max: 600,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => ipKeyGenerator(req.ip || "unknown"),

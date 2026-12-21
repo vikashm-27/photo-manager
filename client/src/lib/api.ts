@@ -1,6 +1,30 @@
 export const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:4000/api";
 export const MEDIA_BASE = import.meta.env.VITE_MEDIA_URL || "";
 
+export function setGalleryToken(slug: string, token: string): void {
+  try {
+    sessionStorage.setItem(`gallery_token_${slug}`, token);
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+export function getGalleryToken(slug: string): string | null {
+  try {
+    return sessionStorage.getItem(`gallery_token_${slug}`);
+  } catch {
+    return null;
+  }
+}
+
+export function buildMediaUrl(key: string, slug?: string): string {
+  if (!MEDIA_BASE) return "";
+  const base = `${MEDIA_BASE}/${key}`;
+  if (!slug) return base;
+  const token = getGalleryToken(slug);
+  return token ? `${base}?token=${encodeURIComponent(token)}` : base;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
@@ -13,11 +37,18 @@ export async function apiFetch<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
+  const galleryMatch = path.match(/^\/gallery\/([^/?]+)/);
+  const galleryToken = galleryMatch ? getGalleryToken(galleryMatch[1]) : null;
+  const authHeaders: Record<string, string> = galleryToken
+    ? { Authorization: `Bearer ${galleryToken}` }
+    : {};
+
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     credentials: "include",
     headers: {
       "Content-Type": "application/json",
+      ...authHeaders,
       ...(options.headers || {}),
     },
   });

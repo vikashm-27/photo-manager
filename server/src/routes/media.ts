@@ -32,8 +32,17 @@ async function serveMedia(
     return;
   }
 
+  const authHeader = req.headers.authorization;
+  const bearerToken =
+    authHeader && authHeader.startsWith("Bearer ")
+      ? authHeader.slice(7).trim()
+      : "";
+  const queryToken = typeof req.query.token === "string" ? req.query.token.trim() : "";
   const token =
-    req.cookies?.[GALLERY_COOKIE_NAME] || req.cookies?.[ADMIN_COOKIE_NAME];
+    req.cookies?.[GALLERY_COOKIE_NAME] ||
+    req.cookies?.[ADMIN_COOKIE_NAME] ||
+    bearerToken ||
+    queryToken;
   if (!token) {
     res.status(403).send("Forbidden");
     return;
