@@ -64,7 +64,7 @@ export interface AdminUser {
   id: string;
   name: string;
   email: string;
-  role: "admin" | "staff";
+  role: "admin" | "staff" | "super_admin";
 }
 
 export interface FolderItem {

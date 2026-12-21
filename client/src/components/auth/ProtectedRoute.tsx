@@ -18,9 +18,7 @@ export default function ProtectedRoute({
 
   useEffect(() => {
     let active = true;
-    apiFetch<{ user: AdminUser & { role: "admin" | "staff" | "super_admin" } }>(
-      "/auth/me"
-    )
+    apiFetch<{ user: AdminUser }>("/auth/me")
       .then((res) => {
         if (!active) return;
         if (requireRole && res.user.role !== requireRole) {
