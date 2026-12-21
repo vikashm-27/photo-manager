@@ -52,7 +52,8 @@ const createFolderSchema = z.object({
   sortOrder: z.number().int().min(0).optional(),
 });
 
-router.get("/", async (_req, res) => {
+router.get("/", async (req: AuthenticatedRequest, res) => {
+  const studioId = req.studioId!;
   const allEvents = await db
     .select({
       id: events.id,
@@ -69,6 +70,7 @@ router.get("/", async (_req, res) => {
       updatedAt: events.updatedAt,
     })
     .from(events)
+    .where(eq(events.studioId, studioId))
     .orderBy(desc(events.createdAt));
 
   const photoCounts = await db
@@ -77,6 +79,7 @@ router.get("/", async (_req, res) => {
       count: sql<number>`count(*)::int`,
     })
     .from(photos)
+    .where(eq(photos.studioId, studioId))
     .groupBy(photos.eventId);
 
   const selectionCounts = await db
@@ -85,11 +88,13 @@ router.get("/", async (_req, res) => {
       count: sql<number>`count(*)::int`,
     })
     .from(selections)
+    .where(eq(selections.studioId, studioId))
     .groupBy(selections.eventId);
 
   const allFolders = await db
     .select()
     .from(folders)
+    .where(eq(folders.studioId, studioId))
     .orderBy(asc(folders.sortOrder), asc(folders.createdAt));
 
   const coverPhotos = await db
@@ -98,6 +103,7 @@ router.get("/", async (_req, res) => {
       previewKey: photos.previewKey,
     })
     .from(photos)
+    .where(eq(photos.studioId, studioId))
     .orderBy(photos.eventId, asc(photos.createdAt));
 
   const coverMap = new Map(coverPhotos.map((r) => [r.eventId, r.previewKey]));
@@ -259,8 +265,9 @@ router.post("/studio/logo-presign", async (req: AuthenticatedRequest, res) => {
   res.json({ uploadUrl, key });
 });
 
-router.get("/:id", async (req, res) => {
+router.get("/:id", async (req: AuthenticatedRequest, res) => {
   const eventId = String(req.params.id);
+  const studioId = req.studioId!;
   const [event] = await db
     .select({
       id: events.id,
@@ -277,7 +284,7 @@ router.get("/:id", async (req, res) => {
       updatedAt: events.updatedAt,
     })
     .from(events)
-    .where(eq(events.id, eventId))
+    .where(and(eq(events.id, eventId), eq(events.studioId, studioId)))
     .limit(1);
 
   if (!event) {
@@ -288,18 +295,18 @@ router.get("/:id", async (req, res) => {
   const eventFolders = await db
     .select()
     .from(folders)
-    .where(eq(folders.eventId, eventId))
+    .where(and(eq(folders.eventId, eventId), eq(folders.studioId, studioId)))
     .orderBy(asc(folders.sortOrder), asc(folders.createdAt));
 
   const [photoStats] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(photos)
-    .where(eq(photos.eventId, eventId));
+    .where(and(eq(photos.eventId, eventId), eq(photos.studioId, studioId)));
 
   const [selectionStats] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(selections)
-    .where(eq(selections.eventId, eventId));
+    .where(and(eq(selections.eventId, eventId), eq(selections.studioId, studioId)));
 
   res.json({
     event: {
