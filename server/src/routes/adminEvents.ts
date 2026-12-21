@@ -211,6 +211,54 @@ router.post("/", async (req: AuthenticatedRequest, res) => {
   });
 });
 
+router.get("/studio", async (req: AuthenticatedRequest, res) => {
+  const [studio] = await db
+    .select()
+    .from(studios)
+    .where(eq(studios.id, req.studioId!))
+    .limit(1);
+
+  if (!studio) {
+    res.status(404).json({ error: "Studio not found" });
+    return;
+  }
+
+  res.json({ studio });
+});
+
+router.patch("/studio", async (req: AuthenticatedRequest, res) => {
+  const parsed = z
+    .object({
+      name: z.string().min(2).max(120).optional(),
+      brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+      logoUrl: z.string().max(500).nullable().optional(),
+    })
+    .safeParse(req.body);
+
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid studio settings" });
+    return;
+  }
+
+  const [updated] = await db
+    .update(studios)
+    .set(parsed.data)
+    .where(eq(studios.id, req.studioId!))
+    .returning();
+
+  res.json({ studio: updated });
+});
+
+router.post("/studio/logo-presign", async (req: AuthenticatedRequest, res) => {
+  if (!isR2Configured()) {
+    res.status(503).json({ error: "Cloudflare R2 is not configured" });
+    return;
+  }
+  const key = `studios/${req.studioId!}/brand/logo.webp`;
+  const uploadUrl = await createPresignedPutUrl(key, "image/webp", 300);
+  res.json({ uploadUrl, key });
+});
+
 router.get("/:id", async (req, res) => {
   const eventId = String(req.params.id);
   const [event] = await db
@@ -544,54 +592,6 @@ router.get("/:id/export", async (req, res) => {
   res.setHeader("Content-Type", "text/plain; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="selected.txt"`);
   res.send(generateTxt(rows));
-});
-
-router.get("/studio", async (req: AuthenticatedRequest, res) => {
-  const [studio] = await db
-    .select()
-    .from(studios)
-    .where(eq(studios.id, req.studioId!))
-    .limit(1);
-
-  if (!studio) {
-    res.status(404).json({ error: "Studio not found" });
-    return;
-  }
-
-  res.json({ studio });
-});
-
-router.patch("/studio", async (req: AuthenticatedRequest, res) => {
-  const parsed = z
-    .object({
-      name: z.string().min(2).max(120).optional(),
-      brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
-      logoUrl: z.string().max(500).nullable().optional(),
-    })
-    .safeParse(req.body);
-
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid studio settings" });
-    return;
-  }
-
-  const [updated] = await db
-    .update(studios)
-    .set(parsed.data)
-    .where(eq(studios.id, req.studioId!))
-    .returning();
-
-  res.json({ studio: updated });
-});
-
-router.post("/studio/logo-presign", async (req: AuthenticatedRequest, res) => {
-  if (!isR2Configured()) {
-    res.status(503).json({ error: "Cloudflare R2 is not configured" });
-    return;
-  }
-  const key = `studios/${req.studioId!}/brand/logo.webp`;
-  const uploadUrl = await createPresignedPutUrl(key, "image/webp", 300);
-  res.json({ uploadUrl, key });
 });
 
 export default router;
