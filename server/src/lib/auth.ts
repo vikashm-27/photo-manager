@@ -162,12 +162,13 @@ export function decryptTotpSecret(payload: string): string {
 
 export function getAuthCookieOptions(maxAgeMs: number): CookieOptions {
   const isProd = process.env.NODE_ENV === "production";
+  const hasCustomDomain = Boolean(isProd && process.env.COOKIE_DOMAIN);
   return {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: isProd && !hasCustomDomain ? "none" : "lax",
     secure: isProd,
     path: "/",
     maxAge: maxAgeMs,
-    ...(isProd && process.env.COOKIE_DOMAIN ? { domain: process.env.COOKIE_DOMAIN } : {}),
+    ...(hasCustomDomain ? { domain: process.env.COOKIE_DOMAIN } : {}),
   };
 }
