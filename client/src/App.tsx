@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import Landing from "./pages/public/Landing";
 import Gallery from "./pages/client/Gallery";
 import ErrorBoundary from "./components/ErrorBoundary";
+import ProtectedRoute from "./components/auth/ProtectedRoute";
 
 const Login = lazy(() => import("./pages/admin/Login"));
 const Signup = lazy(() => import("./pages/admin/Signup"));
@@ -27,11 +28,46 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/admin/login" element={<Login />} />
           <Route path="/admin/signup" element={<Signup />} />
-          <Route path="/admin" element={<EventsList />} />
-          <Route path="/admin/events/:id" element={<EventUpload />} />
-          <Route path="/admin/events/:id/selections" element={<EventSelections />} />
-          <Route path="/admin/settings" element={<Settings />} />
-          <Route path="/super-admin" element={<SuperAdminDashboard />} />
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute>
+                <EventsList />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/events/:id"
+            element={
+              <ProtectedRoute>
+                <EventUpload />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/events/:id/selections"
+            element={
+              <ProtectedRoute>
+                <EventSelections />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/settings"
+            element={
+              <ProtectedRoute>
+                <Settings />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/super-admin"
+            element={
+              <ProtectedRoute requireRole="super_admin">
+                <SuperAdminDashboard />
+              </ProtectedRoute>
+            }
+          />
           <Route
             path="/g/:slug"
             element={

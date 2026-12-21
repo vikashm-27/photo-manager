@@ -77,8 +77,28 @@ export default function EventUpload() {
   const [addingFolder, setAddingFolder] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showQrModal, setShowQrModal] = useState(false);
-  const [selectedPhotoIds, setSelectedPhotoIds] = useState<Set<string>>(new Set());
+  const storageKey = id ? `event_selections_${id}` : "";
+  const [selectedPhotoIds, setSelectedPhotoIds] = useState<Set<string>>(() => {
+    if (!id) return new Set();
+    try {
+      const cached = localStorage.getItem(`event_selections_${id}`);
+      if (cached) return new Set(JSON.parse(cached) as string[]);
+    } catch {
+      // Ignore storage errors
+    }
+    return new Set();
+  });
+
+  function persistSelectionCache(next: Set<string>) {
+    if (!storageKey) return;
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(Array.from(next)));
+    } catch {
+      // Ignore storage errors
+    }
+  }
   const [previewPhoto, setPreviewPhoto] = useState<PhotoItem | null>(null);
+  const [previewLoaded, setPreviewLoaded] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [faceIndexing, setFaceIndexing] = useState<{
     running: boolean;
@@ -91,19 +111,66 @@ export default function EventUpload() {
   const faceCancelledRef = useRef(false);
 
   function toggleSelectPhoto(photoId: string) {
+    const willSelect = !selectedPhotoIds.has(photoId);
     setSelectedPhotoIds((prev) => {
       const next = new Set(prev);
-      if (next.has(photoId)) next.delete(photoId);
-      else next.add(photoId);
+      if (willSelect) next.add(photoId);
+      else next.delete(photoId);
+      persistSelectionCache(next);
       return next;
     });
+
+    if (!id) return;
+    if (willSelect) {
+      apiFetch<{ totalSelected: number }>(`/admin/events/${id}/selections`, {
+        method: "POST",
+        body: JSON.stringify({ photoIds: [photoId] }),
+      })
+        .then((res) => {
+          setEvent((prev) => (prev ? { ...prev, selectionCount: res.totalSelected } : prev));
+        })
+        .catch(() => undefined);
+    } else {
+      apiFetch<{ totalSelected: number }>(`/admin/events/${id}/selections/${photoId}`, {
+        method: "DELETE",
+      })
+        .then((res) => {
+          setEvent((prev) => (prev ? { ...prev, selectionCount: res.totalSelected } : prev));
+        })
+        .catch(() => undefined);
+    }
   }
 
   function handleSelectAll() {
     if (selectedPhotoIds.size === photos.length) {
-      setSelectedPhotoIds(new Set());
+      const prevIds = Array.from(selectedPhotoIds);
+      const empty = new Set<string>();
+      setSelectedPhotoIds(empty);
+      persistSelectionCache(empty);
+      if (id) {
+        Promise.allSettled(
+          prevIds.map((pid) =>
+            apiFetch(`/admin/events/${id}/selections/${pid}`, { method: "DELETE" })
+          )
+        ).then(() => {
+          setEvent((prev) => (prev ? { ...prev, selectionCount: 0 } : prev));
+        });
+      }
     } else {
-      setSelectedPhotoIds(new Set(photos.map((p) => p.id)));
+      const allIds = photos.map((p) => p.id);
+      const next = new Set(allIds);
+      setSelectedPhotoIds(next);
+      persistSelectionCache(next);
+      if (id && allIds.length > 0) {
+        apiFetch<{ totalSelected: number }>(`/admin/events/${id}/selections`, {
+          method: "POST",
+          body: JSON.stringify({ photoIds: allIds }),
+        })
+          .then((res) => {
+            setEvent((prev) => (prev ? { ...prev, selectionCount: res.totalSelected } : prev));
+          })
+          .catch(() => undefined);
+      }
     }
   }
 
@@ -243,7 +310,15 @@ export default function EventUpload() {
 
   useEffect(() => {
     void loadEvent();
-  }, [loadEvent]);
+    if (!id) return;
+    apiFetch<{ selections: Array<{ photoId: string }> }>(`/admin/events/${id}/selections`)
+      .then((res) => {
+        const ids = new Set(res.selections.map((s) => s.photoId));
+        setSelectedPhotoIds(ids);
+        persistSelectionCache(ids);
+      })
+      .catch(() => undefined);
+  }, [loadEvent, id]);
 
   useEffect(() => {
     void loadPhotos(activeFolderId);
@@ -251,6 +326,22 @@ export default function EventUpload() {
 
   useEffect(() => {
     if (!previewPhoto) return;
+    setPreviewLoaded(false);
+
+    // Silently preload next 3 and previous 1 full-resolution previews
+    if (MEDIA_BASE) {
+      const idx = photos.findIndex((p) => p.id === previewPhoto.id);
+      if (idx >= 0) {
+        const targets = [idx - 1, idx + 1, idx + 2, idx + 3];
+        for (const t of targets) {
+          const item = photos[t];
+          if (!item) continue;
+          const preload = new Image();
+          preload.src = `${MEDIA_BASE}/${item.previewKey}`;
+        }
+      }
+    }
+
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
         setPreviewPhoto(null);
@@ -733,11 +824,28 @@ export default function EventUpload() {
               </button>
 
               {MEDIA_BASE && (
-                <img
-                  src={`${MEDIA_BASE}/${previewPhoto.previewKey}`}
-                  alt={previewPhoto.originalFilename}
-                  className="max-h-full max-w-full object-contain rounded-xs px-12 sm:px-24"
-                />
+                <div className="relative flex items-center justify-center max-h-full max-w-full px-12 sm:px-24">
+                  {/* Instant cached thumbnail so the previous photo never lingers */}
+                  {!previewLoaded && (
+                    <img
+                      key={`thumb-${previewPhoto.id}`}
+                      src={`${MEDIA_BASE}/${previewPhoto.thumbKey}`}
+                      alt=""
+                      aria-hidden="true"
+                      className="max-h-[calc(100vh-8rem)] max-w-full object-contain rounded-xs blur-[1px] scale-[1.005]"
+                    />
+                  )}
+                  <img
+                    key={`preview-${previewPhoto.id}`}
+                    src={`${MEDIA_BASE}/${previewPhoto.previewKey}`}
+                    alt={previewPhoto.originalFilename}
+                    decoding="async"
+                    onLoad={() => setPreviewLoaded(true)}
+                    className={`max-h-[calc(100vh-8rem)] max-w-full object-contain rounded-xs transition-opacity duration-150 ${
+                      previewLoaded ? "opacity-100" : "opacity-0 absolute inset-0 m-auto"
+                    }`}
+                  />
+                </div>
               )}
 
               <button

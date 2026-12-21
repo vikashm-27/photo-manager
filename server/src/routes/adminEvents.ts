@@ -512,12 +512,13 @@ async function getEventExportRows(eventId: string) {
   }));
 }
 
-router.get("/:id/selections", async (req, res) => {
+router.get("/:id/selections", async (req: AuthenticatedRequest, res) => {
   const eventId = String(req.params.id);
+  const studioId = req.studioId!;
   const [event] = await db
     .select({ id: events.id, name: events.name, status: events.status, selectionLimit: events.selectionLimit })
     .from(events)
-    .where(eq(events.id, eventId))
+    .where(and(eq(events.id, eventId), eq(events.studioId, studioId)))
     .limit(1);
 
   if (!event) {
@@ -527,6 +528,72 @@ router.get("/:id/selections", async (req, res) => {
 
   const items = await getEventExportRows(eventId);
   res.json({ event, selections: items });
+});
+
+router.post("/:id/selections", async (req: AuthenticatedRequest, res) => {
+  const eventId = String(req.params.id);
+  const studioId = req.studioId!;
+  const parsed = z
+    .object({ photoIds: z.array(z.string().uuid()).min(1).max(500) })
+    .safeParse(req.body);
+
+  if (!parsed.success) {
+    res.status(400).json({ error: "Valid photoIds array is required" });
+    return;
+  }
+
+  const [event] = await db
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.id, eventId), eq(events.studioId, studioId)))
+    .limit(1);
+
+  if (!event) {
+    res.status(404).json({ error: "Event not found" });
+    return;
+  }
+
+  await db
+    .insert(selections)
+    .values(
+      parsed.data.photoIds.map((photoId) => ({
+        studioId,
+        eventId,
+        photoId,
+        deviceId: "admin",
+      }))
+    )
+    .onConflictDoNothing();
+
+  const [countRow] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(selections)
+    .where(and(eq(selections.eventId, eventId), eq(selections.studioId, studioId)));
+
+  res.status(201).json({ ok: true, totalSelected: countRow?.count ?? 0 });
+});
+
+router.delete("/:id/selections/:photoId", async (req: AuthenticatedRequest, res) => {
+  const eventId = String(req.params.id);
+  const photoId = String(req.params.photoId);
+  const studioId = req.studioId!;
+
+  await db
+    .delete(selections)
+    .where(
+      and(
+        eq(selections.eventId, eventId),
+        eq(selections.photoId, photoId),
+        eq(selections.studioId, studioId)
+      )
+    );
+
+  const [countRow] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(selections)
+    .where(and(eq(selections.eventId, eventId), eq(selections.studioId, studioId)));
+
+  res.json({ ok: true, totalSelected: countRow?.count ?? 0 });
 });
 
 router.patch("/:id/unlock", async (req, res) => {

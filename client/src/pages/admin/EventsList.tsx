@@ -94,7 +94,17 @@ export default function EventsList() {
   }, [navigate]);
 
   async function handleLogout() {
-    await apiFetch("/auth/logout", { method: "POST" });
+    await apiFetch("/auth/logout", { method: "POST" }).catch(() => undefined);
+    try {
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith("event_selections_")) localStorage.removeItem(key);
+      }
+      for (const key of Object.keys(sessionStorage)) {
+        if (key.startsWith("gallery_token_")) sessionStorage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage errors
+    }
     navigate("/login", { replace: true });
   }
 
