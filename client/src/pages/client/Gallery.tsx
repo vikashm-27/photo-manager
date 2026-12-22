@@ -687,6 +687,7 @@ export default function Gallery() {
       )}
 
       <SelectionBar
+        slug={slug}
         totalSelected={meta.totalSelected}
         selectionLimit={meta.selectionLimit}
         status={meta.status}

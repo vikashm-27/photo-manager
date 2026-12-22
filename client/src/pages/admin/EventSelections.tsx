@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Heart, MessageSquare, Unlock } from "lucide-react";
-import { apiFetch, ApiError, MEDIA_BASE } from "../../lib/api";
+import { apiFetch, ApiError, buildMediaUrl, MEDIA_BASE } from "../../lib/api";
 import ExportToolbar from "../../components/admin/ExportToolbar";
 
 interface SelectionItem {
@@ -171,7 +171,7 @@ export default function EventSelections() {
                 <div className="aspect-[4/3] bg-bone relative overflow-hidden">
                   {MEDIA_BASE && (
                     <img
-                      src={`${MEDIA_BASE}/${item.thumbKey}`}
+                      src={buildMediaUrl(item.thumbKey)}
                       alt={item.originalFilename}
                       loading="lazy"
                       className="w-full h-full object-cover"

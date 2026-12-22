@@ -26,6 +26,7 @@ import {
   KeyRound,
   Moon,
   Sun,
+  Shield,
 } from "lucide-react";
 import { useTheme } from "../../lib/theme";
 import QrCardModal from "../../components/admin/QrCardModal";
@@ -251,6 +252,16 @@ export default function EventsList() {
               <span className="text-xs text-stone hidden sm:inline px-3 py-1 rounded-sm bg-bone border border-hairline">
                 {user.name}
               </span>
+            )}
+            {user?.role === "super_admin" && (
+              <Link
+                to="/super-admin"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-sm bg-bone border border-hairline text-ink hover:bg-ink hover:text-alabaster transition-colors"
+                title="Super Admin Console"
+              >
+                <Shield className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Super Admin</span>
+              </Link>
             )}
             <button
               type="button"

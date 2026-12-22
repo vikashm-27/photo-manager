@@ -57,7 +57,11 @@ export default function Login() {
       }
 
       setAdminTokens(res.accessToken, res.refreshToken);
-      navigate(redirectTo, { replace: true });
+      const target =
+        res.user?.role === "super_admin" && !searchParams.get("from")
+          ? "/super-admin"
+          : redirectTo;
+      navigate(target, { replace: true });
     } catch (err) {
       if (err instanceof ApiError && (err.status === 429 || err.status === 423)) {
         setError("Too many attempts. Please try again in 15 minutes.");

@@ -22,6 +22,7 @@ import { extractFaceDescriptorsFromUrl } from "../../lib/faceAi";
 import {
   apiFetch,
   ApiError,
+  buildMediaUrl,
   MEDIA_BASE,
   type EventItem,
   type PhotoItem,
@@ -237,7 +238,7 @@ export default function EventUpload() {
 
         try {
           const descriptors = await extractFaceDescriptorsFromUrl(
-            `${MEDIA_BASE}/${p.thumbKey}`
+            buildMediaUrl(p.thumbKey)
           );
           totalFaces += descriptors.length;
           entries.push({ photoId: p.id, descriptors });
@@ -337,7 +338,7 @@ export default function EventUpload() {
           const item = photos[t];
           if (!item) continue;
           const preload = new Image();
-          preload.src = `${MEDIA_BASE}/${item.previewKey}`;
+          preload.src = buildMediaUrl(item.previewKey);
         }
       }
     }
@@ -672,7 +673,7 @@ export default function EventUpload() {
                       />
                       {MEDIA_BASE && (
                         <img
-                          src={`${MEDIA_BASE}/${photo.thumbKey}`}
+                          src={buildMediaUrl(photo.thumbKey)}
                           alt={photo.originalFilename}
                           loading="lazy"
                           className="absolute inset-0 w-full h-full object-cover"
@@ -829,7 +830,7 @@ export default function EventUpload() {
                   {!previewLoaded && (
                     <img
                       key={`thumb-${previewPhoto.id}`}
-                      src={`${MEDIA_BASE}/${previewPhoto.thumbKey}`}
+                      src={buildMediaUrl(previewPhoto.thumbKey)}
                       alt=""
                       aria-hidden="true"
                       className="max-h-[calc(100vh-8rem)] max-w-full object-contain rounded-xs blur-[1px] scale-[1.005]"
@@ -837,7 +838,7 @@ export default function EventUpload() {
                   )}
                   <img
                     key={`preview-${previewPhoto.id}`}
-                    src={`${MEDIA_BASE}/${previewPhoto.previewKey}`}
+                    src={buildMediaUrl(previewPhoto.previewKey)}
                     alt={previewPhoto.originalFilename}
                     decoding="async"
                     onLoad={() => setPreviewLoaded(true)}

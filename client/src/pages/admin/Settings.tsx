@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, Palette, Upload } from "lucide-react";
-import { apiFetch, ApiError, MEDIA_BASE } from "../../lib/api";
+import { apiFetch, ApiError, clearAdminTokens, MEDIA_BASE } from "../../lib/api";
 
 interface StudioProfile {
   id: string;
@@ -149,7 +149,7 @@ export default function Settings() {
               Studio Subdomain Preview
             </label>
             <div className="px-3.5 py-2.5 text-xs font-mono border border-white/10 rounded-xl bg-zinc-950/60 text-indigo-300">
-              https://{studio.slug}.yourapp.in
+              https://{studio.slug}.mementa.com
             </div>
           </div>
 
@@ -196,7 +196,8 @@ export default function Settings() {
             <button
               type="button"
               onClick={async () => {
-                await apiFetch("/admin/auth/logout-all", { method: "POST" });
+                await apiFetch("/admin/auth/logout-all", { method: "POST" }).catch(() => undefined);
+                clearAdminTokens();
                 navigate("/login", { replace: true });
               }}
               className="px-4 py-2 border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs font-medium rounded-xl hover:bg-rose-500/20 cursor-pointer"

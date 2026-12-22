@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Check, Eye, Heart, Lock, X } from "lucide-react";
-import { MEDIA_BASE, type GalleryPhoto } from "../../lib/api";
+import { buildMediaUrl, MEDIA_BASE, type GalleryPhoto } from "../../lib/api";
 
 interface SelectionBarProps {
+  slug?: string;
   totalSelected: number;
   selectionLimit: number;
   status: "draft" | "ready" | "submitted" | "locked";
@@ -14,6 +15,7 @@ interface SelectionBarProps {
 }
 
 export default function SelectionBar({
+  slug,
   totalSelected,
   selectionLimit,
   status,
@@ -133,7 +135,7 @@ export default function SelectionBar({
                       <div className="relative aspect-[4/3] bg-bone">
                         {MEDIA_BASE && (
                           <img
-                            src={`${MEDIA_BASE}/${photo.thumbKey}`}
+                            src={buildMediaUrl(photo.thumbKey, slug)}
                             alt={photo.originalFilename}
                             loading="lazy"
                             onClick={() => {

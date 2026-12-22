@@ -105,6 +105,19 @@ async function serveMedia(
     }
 
     const body = obj.Body as Readable;
+    body.on("error", (streamErr) => {
+      console.error("Media stream error:", streamErr);
+      if (!res.headersSent) {
+        res.status(500).end("Failed to stream media");
+      } else {
+        res.end();
+      }
+    });
+    res.on("close", () => {
+      if (!res.writableEnded && typeof body.destroy === "function") {
+        body.destroy();
+      }
+    });
     body.pipe(res);
   } catch (err: unknown) {
     const statusCode = (err as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
