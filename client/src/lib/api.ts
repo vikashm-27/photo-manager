@@ -175,6 +175,7 @@ export interface EventItem {
   status: "draft" | "ready" | "submitted" | "locked";
   expiresAt: string | null;
   createdAt: string;
+  coverPhotoId?: string | null;
   coverPhotoKey?: string | null;
   photoCount: number;
   selectionCount: number;

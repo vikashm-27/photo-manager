@@ -66,6 +66,7 @@ router.get("/", async (req: AuthenticatedRequest, res) => {
       watermarkEnabled: events.watermarkEnabled,
       status: events.status,
       expiresAt: events.expiresAt,
+      coverPhotoId: events.coverPhotoId,
       createdAt: events.createdAt,
       updatedAt: events.updatedAt,
     })
@@ -106,6 +107,22 @@ router.get("/", async (req: AuthenticatedRequest, res) => {
     .where(eq(photos.studioId, studioId))
     .orderBy(photos.eventId, asc(photos.createdAt));
 
+  const chosenCoverIds = allEvents
+    .map((e) => e.coverPhotoId)
+    .filter((id): id is string => Boolean(id));
+  const chosenCoverMap = new Map<string, string>();
+  if (chosenCoverIds.length > 0) {
+    const chosenRows = await db
+      .select({ id: photos.id, previewKey: photos.previewKey })
+      .from(photos)
+      .where(eq(photos.studioId, studioId));
+    for (const r of chosenRows) {
+      if (chosenCoverIds.includes(r.id)) {
+        chosenCoverMap.set(r.id, r.previewKey);
+      }
+    }
+  }
+
   const coverMap = new Map(coverPhotos.map((r) => [r.eventId, r.previewKey]));
   const photoMap = new Map(photoCounts.map((r) => [r.eventId, r.count]));
   const selectionMap = new Map(selectionCounts.map((r) => [r.eventId, r.count]));
@@ -120,7 +137,10 @@ router.get("/", async (req: AuthenticatedRequest, res) => {
   res.json({
     events: allEvents.map((ev) => ({
       ...ev,
-      coverPhotoKey: coverMap.get(ev.id) ?? null,
+      coverPhotoKey:
+        (ev.coverPhotoId ? chosenCoverMap.get(ev.coverPhotoId) : null) ??
+        coverMap.get(ev.id) ??
+        null,
       photoCount: photoMap.get(ev.id) ?? 0,
       selectionCount: selectionMap.get(ev.id) ?? 0,
       folders: folderMap.get(ev.id) ?? [],
@@ -186,6 +206,7 @@ router.post("/", async (req: AuthenticatedRequest, res) => {
       watermarkEnabled: events.watermarkEnabled,
       status: events.status,
       expiresAt: events.expiresAt,
+      coverPhotoId: events.coverPhotoId,
       createdAt: events.createdAt,
     });
 
@@ -280,6 +301,7 @@ router.get("/:id", async (req: AuthenticatedRequest, res) => {
       watermarkEnabled: events.watermarkEnabled,
       status: events.status,
       expiresAt: events.expiresAt,
+      coverPhotoId: events.coverPhotoId,
       createdAt: events.createdAt,
       updatedAt: events.updatedAt,
     })
@@ -357,6 +379,7 @@ router.patch("/:id", async (req: AuthenticatedRequest, res) => {
       watermarkEnabled: events.watermarkEnabled,
       status: events.status,
       expiresAt: events.expiresAt,
+      coverPhotoId: events.coverPhotoId,
       createdAt: events.createdAt,
       updatedAt: events.updatedAt,
     });
@@ -666,6 +689,39 @@ router.get("/:id/export", async (req, res) => {
   res.setHeader("Content-Type", "text/plain; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="selected.txt"`);
   res.send(generateTxt(rows));
+});
+
+router.patch("/:id/cover", async (req: AuthenticatedRequest, res) => {
+  const eventId = String(req.params.id);
+  const photoId = String(req.body?.photoId || "").trim();
+  if (!/^[0-9a-fA-F-]+$/.test(eventId) || !/^[0-9a-fA-F-]+$/.test(photoId)) {
+    res.status(400).json({ error: "Invalid event or photo ID" });
+    return;
+  }
+
+  const [photo] = await db
+    .select({ id: photos.id, previewKey: photos.previewKey })
+    .from(photos)
+    .where(
+      and(
+        eq(photos.id, photoId),
+        eq(photos.eventId, eventId),
+        eq(photos.studioId, req.studioId!)
+      )
+    )
+    .limit(1);
+
+  if (!photo) {
+    res.status(404).json({ error: "Photo not found in this event" });
+    return;
+  }
+
+  await db
+    .update(events)
+    .set({ coverPhotoId: photo.id, updatedAt: new Date() })
+    .where(and(eq(events.id, eventId), eq(events.studioId, req.studioId!)));
+
+  res.json({ ok: true, coverPhotoId: photo.id, coverPhotoKey: photo.previewKey });
 });
 
 export default router;

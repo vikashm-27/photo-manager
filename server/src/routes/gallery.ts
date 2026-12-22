@@ -517,7 +517,7 @@ router.post("/:slug/face-search", faceSearchRateLimiter, requireGallerySession, 
     .object({
       descriptor: z.array(z.number()).length(512).optional(),
       imageBase64: z.string().min(100).optional(),
-      threshold: z.number().min(0.1).max(0.9).optional(),
+      threshold: z.number().min(0.1).max(0.99).optional(),
     })
     .refine((d) => Boolean(d.descriptor || d.imageBase64), {
       message: "Either descriptor or imageBase64 is required",

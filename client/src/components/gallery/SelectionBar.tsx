@@ -86,7 +86,7 @@ export default function SelectionBar({
                 type="button"
                 disabled={totalSelected === 0}
                 onClick={() => setConfirmOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-bronze text-alabaster text-xs font-medium tracking-wide rounded-sm hover:bg-bronze/90 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-bronze text-paper text-xs font-medium tracking-wide rounded-sm hover:bg-bronze/90 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
               >
                 <Check className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Submit Album</span>
@@ -150,7 +150,7 @@ export default function SelectionBar({
                             type="button"
                             onClick={() => onToggleHeart(photo)}
                             title="Remove from selection"
-                            className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-bronze text-alabaster flex items-center justify-center shadow-sm hover:bg-ink transition-colors cursor-pointer"
+                            className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-bronze text-paper flex items-center justify-center shadow-sm hover:bg-ink hover:text-alabaster transition-colors cursor-pointer"
                           >
                             <Heart className="w-3.5 h-3.5 fill-current" />
                           </button>

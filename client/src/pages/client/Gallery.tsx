@@ -12,6 +12,7 @@ import MasonryGrid from "../../components/gallery/MasonryGrid";
 import SelectionBar from "../../components/gallery/SelectionBar";
 import LightboxViewer from "../../components/gallery/LightboxViewer";
 import { extractSelfieDescriptor } from "../../lib/faceAi";
+import { useTheme } from "../../lib/theme";
 
 type FilterMode = "all" | "selected" | "unreviewed";
 
@@ -41,7 +42,8 @@ export default function Gallery() {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [darkCanvas, setDarkCanvas] = useState(false);
+  const { theme, toggleTheme } = useTheme();
+  const darkCanvas = theme === "dark";
   const [showFaceModal, setShowFaceModal] = useState(false);
   const [faceSearching, setFaceSearching] = useState(false);
   const [faceError, setFaceError] = useState<string | null>(null);
@@ -195,6 +197,17 @@ export default function Gallery() {
     if (meta.status === "submitted" || meta.status === "locked") return;
 
     const nextSelected = !photo.isSelected;
+
+    // Instant client-side limit guard before optimistic update (prevents 11/12 flash)
+    if (nextSelected && meta.totalSelected >= meta.selectionLimit) {
+      showToast(
+        meta.selectionLimit === 0
+          ? "Selections are disabled for this gallery (limit is 0)."
+          : `Selection limit reached (${meta.selectionLimit}/${meta.selectionLimit}). Deselect a photo to pick another.`
+      );
+      return;
+    }
+
     pendingHeartIdsRef.current.add(photo.id);
 
     // Optimistic update
@@ -408,7 +421,7 @@ export default function Gallery() {
         `/gallery/${slug}/face-search`,
         {
           method: "POST",
-          body: JSON.stringify({ descriptor }),
+          body: JSON.stringify({ descriptor, threshold: 0.95 }),
         }
       );
       if (res.indexedTotal === 0) {
@@ -432,7 +445,7 @@ export default function Gallery() {
   return (
     <div
       className={`min-h-screen transition-colors duration-200 ${
-        darkCanvas ? "bg-darkroom text-alabaster" : "bg-alabaster text-ink"
+        darkCanvas ? "bg-darkroom text-paper" : "bg-alabaster text-ink"
       }`}
     >
       {/* Editorial Hero Header */}
@@ -449,7 +462,7 @@ export default function Gallery() {
           </p>
           <p
             className={`text-[11px] uppercase tracking-[0.2em] font-medium ${
-              darkCanvas ? "text-alabaster/65" : "text-stone"
+              darkCanvas ? "text-paper/65" : "text-stone"
             }`}
           >
             {meta.clientName}
@@ -457,7 +470,7 @@ export default function Gallery() {
           </p>
           <h1
             className={`font-serif text-3xl sm:text-5xl tracking-tight mt-2 ${
-              darkCanvas ? "text-alabaster" : "text-ink"
+              darkCanvas ? "text-paper" : "text-ink"
             }`}
           >
             {meta.name}
@@ -488,10 +501,10 @@ export default function Gallery() {
               className={`px-3.5 py-1.5 text-xs font-medium rounded-sm whitespace-nowrap transition-colors duration-150 cursor-pointer ${
                 activeFolderId === null
                   ? darkCanvas
-                    ? "bg-alabaster text-ink"
+                    ? "bg-paper text-darkroom"
                     : "bg-ink text-alabaster"
                   : darkCanvas
-                    ? "bg-darkroom-elevated text-alabaster/70 border border-darkroom-hairline hover:text-alabaster"
+                    ? "bg-darkroom-elevated text-paper/70 border border-darkroom-hairline hover:text-paper"
                     : "bg-alabaster text-stone border border-hairline hover:border-ink/40 hover:text-ink"
               }`}
             >
@@ -505,10 +518,10 @@ export default function Gallery() {
                 className={`px-3.5 py-1.5 text-xs font-medium rounded-sm whitespace-nowrap transition-colors duration-150 cursor-pointer ${
                   activeFolderId === f.id
                     ? darkCanvas
-                      ? "bg-alabaster text-ink"
+                      ? "bg-paper text-darkroom"
                       : "bg-ink text-alabaster"
                     : darkCanvas
-                      ? "bg-darkroom-elevated text-alabaster/70 border border-darkroom-hairline hover:text-alabaster"
+                      ? "bg-darkroom-elevated text-paper/70 border border-darkroom-hairline hover:text-paper"
                       : "bg-alabaster text-stone border border-hairline hover:border-ink/40 hover:text-ink"
                 }`}
               >
@@ -522,7 +535,7 @@ export default function Gallery() {
               <button
                 type="button"
                 onClick={() => setFaceMatchIds(null)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-[11px] font-medium bg-bronze text-alabaster hover:bg-bronze/90 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-[11px] font-medium bg-bronze text-paper hover:bg-bronze/90 transition-colors cursor-pointer"
               >
                 <Sparkles className="w-3 h-3" />
                 <span>Matches ({faceMatchIds.size})</span>
@@ -548,11 +561,11 @@ export default function Gallery() {
 
             <button
               type="button"
-              onClick={() => setDarkCanvas((d) => !d)}
+              onClick={toggleTheme}
               title={darkCanvas ? "Switch to Atelier Light" : "Switch to Darkroom Mode"}
               className={`p-1.5 rounded-sm border transition-colors cursor-pointer ${
                 darkCanvas
-                  ? "bg-darkroom-elevated border-darkroom-hairline text-alabaster hover:border-alabaster/30"
+                  ? "bg-darkroom-elevated border-darkroom-hairline text-paper hover:border-white/30"
                   : "bg-bone/60 border-hairline text-stone hover:text-ink"
               }`}
             >
@@ -574,10 +587,10 @@ export default function Gallery() {
                   className={`px-3 py-1 text-[11px] font-medium rounded-sm capitalize transition-colors duration-150 cursor-pointer ${
                     filter === mode
                       ? darkCanvas
-                        ? "bg-alabaster text-ink"
+                        ? "bg-paper text-darkroom"
                         : "bg-ink text-alabaster"
                       : darkCanvas
-                        ? "text-alabaster/65 hover:text-alabaster"
+                        ? "text-paper/65 hover:text-paper"
                         : "text-stone hover:text-ink"
                   }`}
                 >
@@ -594,7 +607,7 @@ export default function Gallery() {
           <div
             className={`border rounded-sm py-24 text-center text-sm ${
               darkCanvas
-                ? "bg-darkroom-elevated border-darkroom-hairline text-alabaster/60"
+                ? "bg-darkroom-elevated border-darkroom-hairline text-paper/60"
                 : "bg-bone/40 border-hairline text-stone"
             }`}
           >

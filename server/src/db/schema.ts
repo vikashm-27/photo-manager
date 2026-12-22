@@ -93,6 +93,7 @@ export const events = pgTable(
     selectionLimit: integer("selection_limit").default(450).notNull(),
     passwordHash: text("password_hash").notNull(),
     galleryPasscode: text("gallery_passcode"),
+    coverPhotoId: uuid("cover_photo_id"),
     pinVersion: integer("pin_version").default(1).notNull(),
     watermarkEnabled: boolean("watermark_enabled").default(false).notNull(),
     status: eventStatusEnum("status").default("draft").notNull(),

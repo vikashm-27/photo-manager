@@ -170,7 +170,7 @@ export default function LightboxViewer({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-darkroom text-alabaster flex flex-col select-none"
+      className="fixed inset-0 z-50 bg-darkroom text-paper flex flex-col select-none"
       style={{ WebkitTouchCallout: "none" }}
       onContextMenu={(e) => e.preventDefault()}
       onTouchStart={handleTouchStart}
@@ -178,14 +178,14 @@ export default function LightboxViewer({
     >
       {/* Top bar */}
       <div className="h-14 px-4 sm:px-6 flex items-center justify-between bg-darkroom-elevated/90 backdrop-blur-md border-b border-darkroom-hairline">
-        <div className="flex items-center gap-3 text-xs text-alabaster/70 tabular-nums">
-          <span className="font-serif text-sm text-alabaster hidden sm:inline">
+        <div className="flex items-center gap-3 text-xs text-paper/70 tabular-nums">
+          <span className="font-serif text-sm text-paper hidden sm:inline">
             Mementa
           </span>
-          <span className="font-mono text-alabaster sm:border-l sm:border-darkroom-hairline sm:pl-3">
-            {currentIndex + 1} <span className="text-alabaster/45">/ {photos.length}</span>
+          <span className="font-mono text-paper sm:border-l sm:border-darkroom-hairline sm:pl-3">
+            {currentIndex + 1} <span className="text-paper/45">/ {photos.length}</span>
           </span>
-          <span className="font-mono text-[11px] text-alabaster/55 hidden md:inline border-l border-darkroom-hairline pl-3">
+          <span className="font-mono text-[11px] text-paper/55 hidden md:inline border-l border-darkroom-hairline pl-3">
             {photo.originalFilename}
           </span>
         </div>
@@ -202,7 +202,7 @@ export default function LightboxViewer({
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm text-xs transition-colors cursor-pointer border ${
                 compareMode
                   ? "bg-bronze/20 border-bronze text-bronze-soft"
-                  : "border-transparent text-alabaster/70 hover:text-alabaster hover:bg-white/10"
+                  : "border-transparent text-paper/70 hover:text-paper hover:bg-white/10"
               }`}
               title="Compare two photos side-by-side"
             >
@@ -216,8 +216,8 @@ export default function LightboxViewer({
             onClick={() => setShowFilmstrip((f) => !f)}
             className={`p-2 rounded-sm transition-colors cursor-pointer hidden sm:inline-flex ${
               showFilmstrip
-                ? "bg-white/10 text-alabaster"
-                : "text-alabaster/65 hover:text-alabaster hover:bg-white/10"
+                ? "bg-white/10 text-paper"
+                : "text-paper/65 hover:text-paper hover:bg-white/10"
             }`}
             title="Toggle filmstrip"
           >
@@ -228,7 +228,7 @@ export default function LightboxViewer({
             <button
               type="button"
               onClick={() => setZoomed((z) => !z)}
-              className="p-2 rounded-sm text-alabaster/70 hover:text-alabaster hover:bg-white/10 transition-colors cursor-pointer"
+              className="p-2 rounded-sm text-paper/70 hover:text-paper hover:bg-white/10 transition-colors cursor-pointer"
               title={zoomed ? "Zoom out" : "Zoom in"}
             >
               {zoomed ? <ZoomOut className="w-4 h-4" /> : <ZoomIn className="w-4 h-4" />}
@@ -240,8 +240,8 @@ export default function LightboxViewer({
             onClick={() => setShowComments((s) => !s)}
             className={`p-2 rounded-sm relative transition-colors cursor-pointer ${
               showComments
-                ? "bg-white/15 text-alabaster"
-                : "text-alabaster/70 hover:text-alabaster hover:bg-white/10"
+                ? "bg-white/15 text-paper"
+                : "text-paper/70 hover:text-paper hover:bg-white/10"
             }`}
             title="Editing notes"
           >
@@ -257,8 +257,8 @@ export default function LightboxViewer({
             onClick={() => onToggleHeart(photo)}
             className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm text-xs font-medium transition-colors duration-200 cursor-pointer ${
               photo.isSelected
-                ? "bg-bronze text-alabaster hover:bg-bronze/90"
-                : "bg-white/10 text-alabaster hover:bg-white/20"
+                ? "bg-bronze text-paper hover:bg-bronze/90"
+                : "bg-white/10 text-paper hover:bg-white/20"
             }`}
           >
             <Heart className={`w-3.5 h-3.5 ${photo.isSelected ? "fill-current" : ""}`} />
@@ -268,7 +268,7 @@ export default function LightboxViewer({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-sm text-alabaster/70 hover:text-alabaster hover:bg-white/10 transition-colors cursor-pointer"
+            className="p-2 rounded-sm text-paper/70 hover:text-paper hover:bg-white/10 transition-colors cursor-pointer"
             title="Close (Esc)"
           >
             <X className="w-5 h-5" />
@@ -283,7 +283,7 @@ export default function LightboxViewer({
             type="button"
             onClick={() => navigateTo(currentIndex - 1)}
             aria-label="Previous photo"
-            className="hidden sm:flex absolute left-4 z-10 w-10 h-10 rounded-sm bg-darkroom-elevated/85 backdrop-blur-md border border-darkroom-hairline hover:border-alabaster/30 items-center justify-center text-alabaster transition-colors cursor-pointer"
+            className="hidden sm:flex absolute left-4 z-10 w-10 h-10 rounded-sm bg-darkroom-elevated/85 backdrop-blur-md border border-darkroom-hairline hover:border-white/30 items-center justify-center text-paper transition-colors cursor-pointer"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
@@ -307,7 +307,7 @@ export default function LightboxViewer({
                   )}
                 </div>
                 <div className="flex items-center justify-between gap-2 px-1">
-                  <span className="font-mono text-[11px] text-alabaster/70 truncate">
+                  <span className="font-mono text-[11px] text-paper/70 truncate">
                     {item.originalFilename}
                   </span>
                   <div className="flex items-center gap-2">
@@ -319,7 +319,7 @@ export default function LightboxViewer({
                             currentIndex + o + 1 < photos.length ? o + 1 : 1
                           )
                         }
-                        className="text-[11px] text-alabaster/60 hover:text-alabaster underline underline-offset-2 cursor-pointer"
+                        className="text-[11px] text-paper/60 hover:text-paper underline underline-offset-2 cursor-pointer"
                       >
                         Next candidate
                       </button>
@@ -330,8 +330,8 @@ export default function LightboxViewer({
                       onClick={() => onToggleHeart(item)}
                       className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-[11px] font-medium transition-colors cursor-pointer ${
                         item.isSelected
-                          ? "bg-bronze text-alabaster"
-                          : "bg-white/10 text-alabaster/80 hover:bg-white/20"
+                          ? "bg-bronze text-paper"
+                          : "bg-white/10 text-paper/80 hover:bg-white/20"
                       }`}
                     >
                       <Heart
@@ -361,7 +361,7 @@ export default function LightboxViewer({
             }`}
           />
         ) : (
-          <div className="text-xs text-alabaster/50">
+          <div className="text-xs text-paper/50">
             Configure VITE_MEDIA_URL to preview R2 images
           </div>
         )}
@@ -371,7 +371,7 @@ export default function LightboxViewer({
             type="button"
             onClick={() => navigateTo(currentIndex + 1)}
             aria-label="Next photo"
-            className="hidden sm:flex absolute right-4 z-10 w-10 h-10 rounded-sm bg-darkroom-elevated/85 backdrop-blur-md border border-darkroom-hairline hover:border-alabaster/30 items-center justify-center text-alabaster transition-colors cursor-pointer"
+            className="hidden sm:flex absolute right-4 z-10 w-10 h-10 rounded-sm bg-darkroom-elevated/85 backdrop-blur-md border border-darkroom-hairline hover:border-white/30 items-center justify-center text-paper transition-colors cursor-pointer"
           >
             <ChevronRight className="w-5 h-5" />
           </button>
@@ -381,13 +381,13 @@ export default function LightboxViewer({
         {showComments && (
           <div className="absolute right-0 top-0 bottom-0 w-80 bg-darkroom-elevated/95 backdrop-blur-xl border-l border-darkroom-hairline p-5 flex flex-col z-20 shadow-2xl">
             <div className="flex items-center justify-between pb-3.5 border-b border-darkroom-hairline">
-              <span className="text-[11px] uppercase tracking-[0.16em] text-alabaster/60 font-medium">
+              <span className="text-[11px] uppercase tracking-[0.16em] text-paper/60 font-medium">
                 Editing Notes
               </span>
               <button
                 type="button"
                 onClick={() => setShowComments(false)}
-                className="p-1 rounded-sm text-alabaster/60 hover:text-alabaster hover:bg-white/10 transition-colors cursor-pointer"
+                className="p-1 rounded-sm text-paper/60 hover:text-paper hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -395,7 +395,7 @@ export default function LightboxViewer({
 
             <div className="flex-1 overflow-y-auto py-4 space-y-3">
               {comments.length === 0 ? (
-                <p className="text-xs text-alabaster/50">No notes on this photo yet.</p>
+                <p className="text-xs text-paper/50">No notes on this photo yet.</p>
               ) : (
                 comments.map((c) => (
                   <div
@@ -403,7 +403,7 @@ export default function LightboxViewer({
                     className="bg-darkroom border border-darkroom-hairline rounded-sm p-3 text-xs space-y-1"
                   >
                     <div className="text-bronze-soft font-medium">{c.authorName}</div>
-                    <div className="text-alabaster/90 leading-relaxed">{c.text}</div>
+                    <div className="text-paper/90 leading-relaxed">{c.text}</div>
                   </div>
                 ))
               )}
@@ -418,12 +418,12 @@ export default function LightboxViewer({
                 value={commentText}
                 onChange={(e) => setCommentText(e.target.value)}
                 placeholder="e.g. Please brighten face..."
-                className="flex-1 bg-darkroom border border-darkroom-hairline rounded-sm px-3 py-2 text-xs text-alabaster placeholder:text-alabaster/40 focus:outline-none focus:border-bronze"
+                className="flex-1 bg-darkroom border border-darkroom-hairline rounded-sm px-3 py-2 text-xs text-paper placeholder:text-paper/40 focus:outline-none focus:border-bronze"
               />
               <button
                 type="submit"
                 disabled={sendingComment || !commentText.trim()}
-                className="p-2 bg-bronze text-alabaster rounded-sm hover:bg-bronze/90 disabled:opacity-40 transition-colors cursor-pointer"
+                className="p-2 bg-bronze text-paper rounded-sm hover:bg-bronze/90 disabled:opacity-40 transition-colors cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
               </button>
@@ -465,7 +465,7 @@ export default function LightboxViewer({
       )}
 
       {/* Subtle desktop keyboard shortcut bar */}
-      <div className="hidden sm:flex h-8 px-6 items-center justify-center gap-6 text-[11px] text-alabaster/45 border-t border-darkroom-hairline bg-darkroom">
+      <div className="hidden sm:flex h-8 px-6 items-center justify-center gap-6 text-[11px] text-paper/45 border-t border-darkroom-hairline bg-darkroom">
         <span>← / → Navigate</span>
         <span>H Select</span>
         <span>C Notes</span>

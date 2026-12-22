@@ -17,7 +17,8 @@
   --color-bronze-soft: #b5896b;
   --color-sage: #2e6f5e;
 
-  /* Darkroom Mode Surfaces */
+  /* Darkroom Mode Surfaces & Static Light Ink */
+  --color-paper: #faf9f6;
   --color-darkroom: #111110;
   --color-darkroom-elevated: #1c1b19;
   --color-darkroom-hairline: #2c2a27;

@@ -14,6 +14,7 @@ import {
   Image as ImageIcon,
   QrCode,
   Sparkles,
+  Star,
   Trash2,
   X,
 } from "lucide-react";
@@ -197,36 +198,48 @@ export default function EventUpload() {
     facePausedRef.current = false;
     faceCancelledRef.current = false;
 
-    const unindexed: PhotoItem[] = [];
+    let targets: PhotoItem[] = [];
     for (let offset = 0; ; offset += 200) {
       const res = await apiFetch<{ photos: PhotoItem[] }>(
         `/admin/events/${id}/photos?unindexedOnly=true&limit=200&offset=${offset}`
       );
-      unindexed.push(...res.photos);
+      targets.push(...res.photos);
       if (res.photos.length < 200) break;
     }
 
-    if (unindexed.length === 0) {
-      setFaceIndexing({ running: false, paused: false, done: 0, total: 0, facesFound: 0 });
-      return;
+    if (targets.length === 0) {
+      const reindex = window.confirm(
+        "All photos are already marked indexed. Re-scan all photos in this event for faces?"
+      );
+      if (!reindex) return;
+      for (let offset = 0; ; offset += 200) {
+        const res = await apiFetch<{ photos: PhotoItem[] }>(
+          `/admin/events/${id}/photos?limit=200&offset=${offset}`
+        );
+        targets.push(...res.photos);
+        if (res.photos.length < 200) break;
+      }
+      if (targets.length === 0) return;
     }
 
     setFaceIndexing({
       running: true,
       paused: false,
       done: 0,
-      total: unindexed.length,
+      total: targets.length,
       facesFound: 0,
     });
 
     let done = 0;
     let totalFaces = 0;
+    let failedCount = 0;
+    let saveError: string | null = null;
     const CHUNK_SIZE = 25;
 
-    for (let start = 0; start < unindexed.length; start += CHUNK_SIZE) {
+    for (let start = 0; start < targets.length; start += CHUNK_SIZE) {
       if (faceCancelledRef.current) break;
 
-      const chunk = unindexed.slice(start, start + CHUNK_SIZE);
+      const chunk = targets.slice(start, start + CHUNK_SIZE);
       const entries: Array<{ photoId: string; descriptors: number[][] }> = [];
 
       for (const p of chunk) {
@@ -242,30 +255,45 @@ export default function EventUpload() {
           );
           totalFaces += descriptors.length;
           entries.push({ photoId: p.id, descriptors });
-        } catch {
-          entries.push({ photoId: p.id, descriptors: [] });
+        } catch (err) {
+          failedCount++;
+          console.error("Face indexing failed for", p.originalFilename, err);
         }
         done++;
         setFaceIndexing({
           running: true,
           paused: facePausedRef.current,
           done,
-          total: unindexed.length,
+          total: targets.length,
           facesFound: totalFaces,
         });
       }
 
       if (entries.length > 0) {
-        await apiFetch(`/admin/events/${id}/faces`, {
-          method: "POST",
-          body: JSON.stringify({ entries }),
-        }).catch(() => undefined);
+        try {
+          await apiFetch(`/admin/events/${id}/faces`, {
+            method: "POST",
+            body: JSON.stringify({ entries }),
+          });
+        } catch (err) {
+          saveError =
+            err instanceof Error ? err.message : "Failed to save face descriptors";
+          console.error("Failed to save face batch:", err);
+          break;
+        }
       }
     }
 
     setFaceIndexing((prev) =>
       prev ? { ...prev, running: false, paused: false } : null
     );
+    if (saveError) {
+      alert(`Face indexing stopped: ${saveError}`);
+    } else if (failedCount > 0 && totalFaces === 0) {
+      alert(
+        `Could not load ${failedCount} photo(s) for face indexing. Check your media URL and try again.`
+      );
+    }
   }
 
   const loadPhotos = useCallback(
@@ -373,6 +401,26 @@ export default function EventUpload() {
     }
   }
 
+  async function handleSetCover(photoId: string) {
+    if (!id) return;
+    try {
+      const res = await apiFetch<{ coverPhotoId: string; coverPhotoKey: string }>(
+        `/admin/events/${id}/cover`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ photoId }),
+        }
+      );
+      setEvent((prev) =>
+        prev
+          ? { ...prev, coverPhotoId: res.coverPhotoId, coverPhotoKey: res.coverPhotoKey }
+          : prev
+      );
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : "Failed to set cover photo");
+    }
+  }
+
   async function handleDeletePhoto(photoId: string) {
     if (!id) return;
     await apiFetch(`/admin/events/${id}/photos/${photoId}`, {
@@ -396,8 +444,8 @@ export default function EventUpload() {
     <div className="min-h-screen bg-alabaster text-ink">
       {/* Top Studio Header */}
       <header className="bg-alabaster/90 backdrop-blur-md border-b border-hairline sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5 min-w-0">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2.5 sm:py-0 sm:h-16 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
             <Link
               to="/admin"
               className="p-2 rounded-sm text-stone hover:text-ink hover:bg-bone border border-transparent hover:border-hairline transition-colors shrink-0"
@@ -424,46 +472,47 @@ export default function EventUpload() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center flex-wrap sm:flex-nowrap gap-1.5 sm:gap-2 sm:shrink-0">
             <button
               type="button"
               onClick={() => void handleIndexFaces()}
               disabled={Boolean(faceIndexing?.running) || photos.length === 0 || !MEDIA_BASE}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-hairline bg-bone/60 hover:border-ink/40 rounded-sm text-xs font-medium text-ink disabled:opacity-40 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 border border-hairline bg-bone/60 hover:border-ink/40 rounded-sm text-[11px] sm:text-xs font-medium text-ink disabled:opacity-40 transition-colors cursor-pointer"
               title="Scan photos in browser for guest Face Search"
             >
-              <Sparkles className="w-3.5 h-3.5 text-bronze" />
-              <span>
+              <Sparkles className="w-3.5 h-3.5 text-bronze shrink-0" />
+              <span className="whitespace-nowrap">
                 {faceIndexing?.running
                   ? `Indexing ${faceIndexing.done}/${faceIndexing.total}...`
                   : faceIndexing
-                    ? `Indexed (${faceIndexing.facesFound} faces)`
+                    ? `Indexed (${faceIndexing.facesFound})`
                     : "Index Faces"}
               </span>
             </button>
             <button
               type="button"
               onClick={() => setShowQrModal(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-hairline bg-bone/60 hover:border-ink/40 rounded-sm text-xs font-medium text-ink transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 border border-hairline bg-bone/60 hover:border-ink/40 rounded-sm text-[11px] sm:text-xs font-medium text-ink transition-colors cursor-pointer"
               title="Table QR Standee"
             >
-              <QrCode className="w-3.5 h-3.5 text-bronze" />
+              <QrCode className="w-3.5 h-3.5 text-bronze shrink-0" />
               <span className="hidden sm:inline">Table QR</span>
             </button>
             <Link
               to={`/admin/events/${event.id}/selections`}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-hairline bg-bone/60 hover:border-ink/40 rounded-sm text-xs font-medium text-ink transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 border border-hairline bg-bone/60 hover:border-ink/40 rounded-sm text-[11px] sm:text-xs font-medium text-ink transition-colors whitespace-nowrap"
             >
-              <Heart className="w-3.5 h-3.5 text-bronze" />
+              <Heart className="w-3.5 h-3.5 text-bronze shrink-0" />
               <span>Selections ({event.selectionCount})</span>
             </Link>
             <Link
               to={`/g/${event.slug}`}
               target="_blank"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-alabaster bg-ink hover:bg-ink/90 px-4 py-2 rounded-sm transition-colors"
+              className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-medium text-alabaster bg-ink hover:bg-ink/90 px-3 sm:px-4 py-1.5 sm:py-2 rounded-sm transition-colors whitespace-nowrap"
             >
-              <span>Preview Gallery</span>
-              <ExternalLink className="w-3.5 h-3.5" />
+              <span className="sm:hidden">Preview</span>
+              <span className="hidden sm:inline">Preview Gallery</span>
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
             </Link>
           </div>
         </div>
@@ -691,8 +740,8 @@ export default function EventUpload() {
                         title={isSelected ? "Deselect photo" : "Select photo"}
                         className={`absolute top-2 left-2 w-6 h-6 rounded-sm border flex items-center justify-center transition-all cursor-pointer ${
                           isSelected
-                            ? "bg-bronze border-bronze text-alabaster opacity-100"
-                            : "bg-ink/60 border-white/30 text-alabaster opacity-0 group-hover:opacity-100"
+                            ? "bg-bronze border-bronze text-paper opacity-100"
+                            : "bg-black/60 border-white/30 text-paper opacity-0 group-hover:opacity-100"
                         }`}
                       >
                         {isSelected && <Check className="w-3.5 h-3.5" />}
@@ -704,7 +753,7 @@ export default function EventUpload() {
                           handleDeletePhoto(photo.id);
                         }}
                         title="Delete photo"
-                        className="opacity-0 group-hover:opacity-100 absolute top-2 right-2 p-1.5 bg-ink/80 backdrop-blur text-alabaster rounded-sm hover:bg-red-700 transition-all cursor-pointer"
+                        className="opacity-0 group-hover:opacity-100 absolute top-2 right-2 p-1.5 bg-black/75 backdrop-blur text-paper rounded-sm hover:bg-red-700 transition-all cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -768,6 +817,23 @@ export default function EventUpload() {
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleSetCover(previewPhoto.id)}
+                  title="Use this photo as the album cover"
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+                    event.coverPhotoId === previewPhoto.id
+                      ? "bg-bronze border-bronze text-paper"
+                      : "bg-white/10 border-white/15 text-white hover:bg-white/20"
+                  }`}
+                >
+                  <Star
+                    className={`w-3.5 h-3.5 ${event.coverPhotoId === previewPhoto.id ? "fill-current" : ""}`}
+                  />
+                  <span>
+                    {event.coverPhotoId === previewPhoto.id ? "Cover" : "Set Cover"}
+                  </span>
+                </button>
                 <button
                   type="button"
                   onClick={() => toggleSelectPhoto(previewPhoto.id)}

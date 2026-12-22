@@ -18,12 +18,21 @@ const DETECTOR_OPTIONS = new faceapi.TinyFaceDetectorOptions({
   scoreThreshold: 0.35,
 });
 
+function padTo512(vec: Float32Array | number[]): number[] {
+  const out = new Array<number>(512).fill(0);
+  const len = Math.min(vec.length, 512);
+  for (let i = 0; i < len; i++) {
+    out[i] = vec[i];
+  }
+  return out;
+}
+
 export async function extractFaceDescriptorsFromUrl(
   imageUrl: string
 ): Promise<number[][]> {
   await ensureFaceModelsLoaded();
   const img = new Image();
-  img.crossOrigin = "use-credentials";
+  img.crossOrigin = "anonymous";
   await new Promise<void>((resolve, reject) => {
     img.onload = () => resolve();
     img.onerror = () => reject(new Error("Failed to load image for face indexing"));
@@ -35,7 +44,7 @@ export async function extractFaceDescriptorsFromUrl(
     .withFaceLandmarks(true)
     .withFaceDescriptors();
 
-  return detections.map((d) => Array.from(d.descriptor));
+  return detections.map((d) => padTo512(d.descriptor));
 }
 
 export async function extractSelfieDescriptor(file: File): Promise<number[] | null> {
@@ -54,7 +63,7 @@ export async function extractSelfieDescriptor(file: File): Promise<number[] | nu
       .withFaceLandmarks(true)
       .withFaceDescriptor();
 
-    return detection ? Array.from(detection.descriptor) : null;
+    return detection ? padTo512(detection.descriptor) : null;
   } finally {
     URL.revokeObjectURL(url);
   }

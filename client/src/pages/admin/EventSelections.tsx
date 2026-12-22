@@ -82,7 +82,7 @@ export default function EventSelections() {
   return (
     <div className="min-h-screen bg-alabaster text-ink">
       <header className="bg-alabaster/90 backdrop-blur-md border-b border-hairline sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2.5 sm:py-0 sm:h-16 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <Link
               to={`/admin/events/${eventInfo.id}`}
@@ -177,7 +177,7 @@ export default function EventSelections() {
                       className="w-full h-full object-cover"
                     />
                   )}
-                  <span className="absolute top-2 left-2 px-2 py-0.5 bg-ink/75 text-alabaster text-[10px] rounded-sm">
+                  <span className="absolute top-2 left-2 px-2 py-0.5 bg-black/75 text-paper text-[10px] rounded-sm">
                     {item.folderName}
                   </span>
                 </div>

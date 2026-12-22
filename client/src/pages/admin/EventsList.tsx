@@ -459,7 +459,7 @@ export default function EventsList() {
                           : "/studio-portrait.jpg"
                       }
                       alt={activeEv.name}
-                      className="absolute inset-0 w-full h-full object-cover object-top"
+                      className="absolute inset-0 w-full h-full object-cover object-[center_25%]"
                       onError={(e) => {
                         if (!e.currentTarget.src.endsWith("/studio-portrait.jpg")) {
                           e.currentTarget.src = "/studio-portrait.jpg";
