@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowRight, Eye, EyeOff, Loader2 } from "lucide-react";
-import { apiFetch, ApiError, type AdminUser } from "../../lib/api";
+import { apiFetch, ApiError, setAdminTokens, type AdminUser } from "../../lib/api";
 
 function getSafeRedirect(fromParam: string | null): string {
   if (fromParam && fromParam.startsWith("/admin") && !fromParam.startsWith("//")) {
@@ -34,7 +34,12 @@ export default function Login() {
     setError(null);
     setLoading(true);
     try {
-      const res = await apiFetch<{ user?: AdminUser; requires2FA?: boolean }>(
+      const res = await apiFetch<{
+        user?: AdminUser;
+        requires2FA?: boolean;
+        accessToken?: string;
+        refreshToken?: string;
+      }>(
         "/admin/auth/login",
         {
           method: "POST",
@@ -51,6 +56,7 @@ export default function Login() {
         return;
       }
 
+      setAdminTokens(res.accessToken, res.refreshToken);
       navigate(redirectTo, { replace: true });
     } catch (err) {
       if (err instanceof ApiError && (err.status === 429 || err.status === 423)) {

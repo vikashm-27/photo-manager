@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, Eye, EyeOff, Loader2 } from "lucide-react";
-import { apiFetch, ApiError } from "../../lib/api";
+import { apiFetch, ApiError, setAdminTokens } from "../../lib/api";
 
 function toSlug(name: string): string {
   return name
@@ -40,17 +40,21 @@ export default function Signup() {
     setError(null);
     setLoading(true);
     try {
-      await apiFetch("/admin/auth/register", {
-        method: "POST",
-        body: JSON.stringify({
-          studioName: studioName.trim(),
-          slug,
-          name: name.trim(),
-          email: email.trim(),
-          password,
-          website,
-        }),
-      });
+      const res = await apiFetch<{ accessToken?: string; refreshToken?: string }>(
+        "/admin/auth/register",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            studioName: studioName.trim(),
+            slug,
+            name: name.trim(),
+            email: email.trim(),
+            password,
+            website,
+          }),
+        }
+      );
+      setAdminTokens(res.accessToken, res.refreshToken);
       navigate("/admin", { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not create studio account");

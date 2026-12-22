@@ -24,7 +24,12 @@ export async function requireAdmin(
   res: Response,
   next: NextFunction
 ): Promise<void> {
-  const token = req.cookies?.[ADMIN_COOKIE_NAME];
+  const authHeader = req.headers.authorization;
+  const bearerToken =
+    authHeader && authHeader.startsWith("Bearer ")
+      ? authHeader.slice(7).trim()
+      : "";
+  const token = req.cookies?.[ADMIN_COOKIE_NAME] || bearerToken;
   if (!token) {
     res.status(401).json({ error: "Authentication required" });
     return;

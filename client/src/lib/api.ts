@@ -1,6 +1,43 @@
 export const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:4000/api";
 export const MEDIA_BASE = import.meta.env.VITE_MEDIA_URL || "";
 
+const ADMIN_ACCESS_KEY = "mementa_admin_access_token";
+const ADMIN_REFRESH_KEY = "mementa_admin_refresh_token";
+
+export function setAdminTokens(accessToken?: string, refreshToken?: string): void {
+  try {
+    if (accessToken) localStorage.setItem(ADMIN_ACCESS_KEY, accessToken);
+    if (refreshToken) localStorage.setItem(ADMIN_REFRESH_KEY, refreshToken);
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+export function getAdminAccessToken(): string | null {
+  try {
+    return localStorage.getItem(ADMIN_ACCESS_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function getAdminRefreshToken(): string | null {
+  try {
+    return localStorage.getItem(ADMIN_REFRESH_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function clearAdminTokens(): void {
+  try {
+    localStorage.removeItem(ADMIN_ACCESS_KEY);
+    localStorage.removeItem(ADMIN_REFRESH_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function setGalleryToken(slug: string, token: string): void {
   try {
     sessionStorage.setItem(`gallery_token_${slug}`, token);
@@ -20,8 +57,7 @@ export function getGalleryToken(slug: string): string | null {
 export function buildMediaUrl(key: string, slug?: string): string {
   if (!MEDIA_BASE) return "";
   const base = `${MEDIA_BASE}/${key}`;
-  if (!slug) return base;
-  const token = getGalleryToken(slug);
+  const token = slug ? getGalleryToken(slug) : getAdminAccessToken();
   return token ? `${base}?token=${encodeURIComponent(token)}` : base;
 }
 
@@ -33,14 +69,52 @@ export class ApiError extends Error {
   }
 }
 
+let refreshPromise: Promise<boolean> | null = null;
+
+async function tryRefreshAdminToken(): Promise<boolean> {
+  const refreshToken = getAdminRefreshToken();
+  if (!refreshToken) return false;
+  if (refreshPromise) return refreshPromise;
+
+  refreshPromise = (async () => {
+    try {
+      const res = await fetch(`${API_BASE}/auth/refresh`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken }),
+      });
+      if (!res.ok) {
+        clearAdminTokens();
+        return false;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (data.accessToken) {
+        setAdminTokens(data.accessToken, data.refreshToken);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
+}
+
 export async function apiFetch<T>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  isRetry = false
 ): Promise<T> {
   const galleryMatch = path.match(/^\/gallery\/([^/?]+)/);
-  const galleryToken = galleryMatch ? getGalleryToken(galleryMatch[1]) : null;
-  const authHeaders: Record<string, string> = galleryToken
-    ? { Authorization: `Bearer ${galleryToken}` }
+  const token = galleryMatch
+    ? getGalleryToken(galleryMatch[1])
+    : getAdminAccessToken();
+  const authHeaders: Record<string, string> = token
+    ? { Authorization: `Bearer ${token}` }
     : {};
 
   const res = await fetch(`${API_BASE}${path}`, {
@@ -52,6 +126,21 @@ export async function apiFetch<T>(
       ...(options.headers || {}),
     },
   });
+
+  if (
+    res.status === 401 &&
+    !isRetry &&
+    !galleryMatch &&
+    !path.includes("/auth/login") &&
+    !path.includes("/auth/signup") &&
+    !path.includes("/auth/register") &&
+    !path.includes("/auth/refresh")
+  ) {
+    const refreshed = await tryRefreshAdminToken();
+    if (refreshed) {
+      return apiFetch<T>(path, options, true);
+    }
+  }
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {

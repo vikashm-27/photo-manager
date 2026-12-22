@@ -32,7 +32,9 @@ import QrCardModal from "../../components/admin/QrCardModal";
 import {
   apiFetch,
   ApiError,
-  MEDIA_BASE,
+  buildMediaUrl,
+  clearAdminTokens,
+  getAdminRefreshToken,
   type AdminUser,
   type EventItem,
 } from "../../lib/api";
@@ -94,7 +96,12 @@ export default function EventsList() {
   }, [navigate]);
 
   async function handleLogout() {
-    await apiFetch("/auth/logout", { method: "POST" }).catch(() => undefined);
+    const refreshToken = getAdminRefreshToken();
+    await apiFetch("/auth/logout", {
+      method: "POST",
+      body: JSON.stringify(refreshToken ? { refreshToken } : {}),
+    }).catch(() => undefined);
+    clearAdminTokens();
     try {
       for (const key of Object.keys(localStorage)) {
         if (key.startsWith("event_selections_")) localStorage.removeItem(key);
@@ -436,8 +443,8 @@ export default function EventsList() {
                   <div className="relative h-48 sm:h-56 p-6 flex flex-col justify-between overflow-hidden bg-bone">
                     <img
                       src={
-                        activeEv.coverPhotoKey && MEDIA_BASE
-                          ? `${MEDIA_BASE}/${activeEv.coverPhotoKey}`
+                        activeEv.coverPhotoKey
+                          ? buildMediaUrl(activeEv.coverPhotoKey) || "/studio-portrait.jpg"
                           : "/studio-portrait.jpg"
                       }
                       alt={activeEv.name}
@@ -813,8 +820,8 @@ export default function EventsList() {
                   >
                     <img
                       src={
-                        ev.coverPhotoKey && MEDIA_BASE
-                          ? `${MEDIA_BASE}/${ev.coverPhotoKey}`
+                        ev.coverPhotoKey
+                          ? buildMediaUrl(ev.coverPhotoKey) || "/studio-portrait.jpg"
                           : "/studio-portrait.jpg"
                       }
                       alt={ev.name}

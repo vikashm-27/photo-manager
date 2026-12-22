@@ -173,7 +173,7 @@ async function handleSignup(
     return { studio, user };
   });
 
-  await issueAdminSession(res, {
+  const tokens = await issueAdminSession(res, {
     id: result.user.id,
     studioId: result.studio.id,
     email: result.user.email,
@@ -190,6 +190,8 @@ async function handleSignup(
       role: result.user.role,
     },
     studio: result.studio,
+    accessToken: tokens.accessToken,
+    refreshToken: tokens.refreshToken,
   });
 }
 
@@ -236,6 +238,8 @@ async function issueAdminSession(
     refreshToken,
     getAuthCookieOptions(REFRESH_TTL_MS)
   );
+
+  return { accessToken, refreshToken };
 }
 
 router.post("/login", loginRateLimiter, async (req, res) => {
@@ -307,7 +311,7 @@ router.post("/login", loginRateLimiter, async (req, res) => {
       .where(eq(users.id, user.id));
   }
 
-  await issueAdminSession(res, {
+  const tokens = await issueAdminSession(res, {
     id: user.id,
     studioId: user.studioId,
     email: user.email,
@@ -323,11 +327,15 @@ router.post("/login", loginRateLimiter, async (req, res) => {
       email: user.email,
       role: user.role,
     },
+    accessToken: tokens.accessToken,
+    refreshToken: tokens.refreshToken,
   });
 });
 
 router.post("/refresh", async (req, res) => {
-  const refreshToken = req.cookies?.[ADMIN_REFRESH_COOKIE_NAME];
+  const refreshToken =
+    req.cookies?.[ADMIN_REFRESH_COOKIE_NAME] ||
+    (typeof req.body?.refreshToken === "string" ? req.body.refreshToken.trim() : "");
   if (!refreshToken) {
     res.status(401).json({ error: "Refresh token required" });
     return;
@@ -397,14 +405,16 @@ router.post("/refresh", async (req, res) => {
       nextRefresh,
       getAuthCookieOptions(REFRESH_TTL_MS)
     );
-    res.json({ ok: true });
+    res.json({ ok: true, accessToken: nextAccess, refreshToken: nextRefresh });
   } catch {
     res.status(401).json({ error: "Refresh token expired or invalid" });
   }
 });
 
 router.post("/logout", async (req, res) => {
-  const refreshToken = req.cookies?.[ADMIN_REFRESH_COOKIE_NAME];
+  const refreshToken =
+    req.cookies?.[ADMIN_REFRESH_COOKIE_NAME] ||
+    (typeof req.body?.refreshToken === "string" ? req.body.refreshToken.trim() : "");
   if (refreshToken) {
     try {
       const payload = await verifyToken<AdminRefreshPayload>(refreshToken);
