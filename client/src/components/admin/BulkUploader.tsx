@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   FolderUp,
   ImagePlus,
-  Cpu,
   X,
 } from "lucide-react";
 import heic2any from "heic2any";
@@ -637,51 +636,37 @@ export default function BulkUploader({
   }
 
   return (
-    <div className="bg-bone/50 border border-hairline rounded-sm p-6 sm:p-7 space-y-6">
+    <div className="bg-alabaster border border-hairline rounded-2xl p-6 sm:p-8 space-y-6">
       {/* Header & Ceremony Folder Target */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <h2 className="font-serif text-xl tracking-tight text-ink">Upload Photos</h2>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-sm text-[10px] font-mono bg-alabaster text-bronze border border-hairline">
-              <Cpu className="w-3 h-3" />
-              400px + 2560px WebP
-            </span>
-          </div>
-          <p className="text-xs text-stone">
-            Resized locally in your browser before upload &mdash; keep this tab open.
+          <h2 className="font-serif text-2xl sm:text-[26px] tracking-tight text-ink">
+            Upload Photographs
+          </h2>
+          <p className="text-xs sm:text-[13px] text-stone">
+            Organize your wedding frames automatically by ceremony.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          {selectedFolderId === null && (
-            <label className="inline-flex items-center gap-1.5 text-[11px] text-stone cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={autoMapSubfolders}
-                onChange={(e) => setAutoMapSubfolders(e.target.checked)}
-                disabled={isRunning}
-                className="rounded-sm border-hairline bg-alabaster accent-bronze"
-              />
-              <span>Auto-map subfolders to ceremonies</span>
-            </label>
-          )}
-          <div className="flex items-center gap-2">
-            <label className="text-xs text-stone">Target Ceremony:</label>
-            <select
-              value={selectedFolderId ?? ""}
-              onChange={(e) => onFolderChange(e.target.value || null)}
-              disabled={isRunning}
-              className="text-xs border border-hairline rounded-sm px-3 py-2 bg-alabaster text-ink focus:outline-none focus:border-ink disabled:opacity-50 transition-colors"
-            >
-              <option value="">All / Auto-map</option>
-              {folders.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="flex items-center gap-2.5">
+          <label className="text-xs text-stone">Ceremony:</label>
+          <select
+            value={selectedFolderId ?? ""}
+            onChange={(e) => {
+              const nextVal = e.target.value || null;
+              onFolderChange(nextVal);
+              setAutoMapSubfolders(nextVal === null);
+            }}
+            disabled={isRunning}
+            className="text-xs font-medium border border-hairline rounded-full px-4 py-2 bg-bone/60 text-ink focus:outline-none focus:border-ink disabled:opacity-50 transition-colors cursor-pointer"
+          >
+            <option value="">Auto-detect from folders</option>
+            {folders.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -694,10 +679,10 @@ export default function BulkUploader({
         onDragLeave={() => setDragActive(false)}
         onDrop={handleDrop}
         onClick={() => fileInputRef.current?.click()}
-        className={`relative border border-dashed rounded-sm py-10 px-6 text-center cursor-pointer transition-all ${
+        className={`relative border border-dashed rounded-xl py-14 sm:py-16 px-6 text-center cursor-pointer transition-all ${
           dragActive
             ? "border-bronze bg-bronze/5"
-            : "border-hairline bg-alabaster/70 hover:border-ink/40 hover:bg-alabaster"
+            : "border-hairline bg-bone/25 hover:border-ink/35 hover:bg-bone/40"
         }`}
       >
         <input
@@ -717,52 +702,46 @@ export default function BulkUploader({
           className="hidden"
         />
 
-        <div className="w-11 h-11 rounded-sm bg-bone border border-hairline flex items-center justify-center mx-auto mb-4 text-bronze">
-          <Upload className="w-5 h-5" strokeWidth={1.75} />
+        <div className="w-14 h-14 rounded-full bg-bone border border-hairline flex items-center justify-center mx-auto mb-5 text-bronze">
+          <Upload className="w-5 h-5" strokeWidth={1.6} />
         </div>
 
-        <p className="font-serif text-lg text-ink">
-          Drop JPEG, PNG, or WebP photos or folders here
+        <p className="font-serif text-xl sm:text-2xl text-ink tracking-tight">
+          Drop your photographs here
         </p>
-        <p className="text-xs text-stone mt-1.5 max-w-lg mx-auto">
-          Original filenames are preserved verbatim for one-click album editor export. Camera RAW files are rejected.
+        <p className="text-xs sm:text-[13px] text-stone mt-2 leading-relaxed max-w-md mx-auto">
+          Filenames stay intact for easy album export.
+          <br />
+          RAW files are skipped automatically.
         </p>
 
         {/* Action Buttons inside Dropzone */}
         <div
-          className="mt-5 flex flex-wrap items-center justify-center gap-2.5"
+          className="mt-7 flex flex-wrap items-center justify-center gap-3"
           onClick={(e) => e.stopPropagation()}
         >
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-ink text-alabaster text-xs font-medium hover:bg-ink/90 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-ink text-alabaster text-xs font-medium hover:bg-ink/90 transition-colors cursor-pointer"
           >
             <ImagePlus className="w-3.5 h-3.5" />
-            <span>Select Files</span>
+            <span>Choose Photos</span>
           </button>
           <button
             type="button"
             onClick={() => folderInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-bone border border-hairline text-ink text-xs font-medium hover:border-ink/40 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-alabaster border border-hairline text-ink text-xs font-medium hover:border-ink/40 transition-colors cursor-pointer"
           >
-            <FolderUp className="w-3.5 h-3.5 text-bronze" />
-            <span>Select Entire Folder</span>
+            <FolderUp className="w-3.5 h-3.5" />
+            <span>Upload Folder</span>
           </button>
         </div>
 
-        {/* Supported Format Badges */}
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-mono text-stone">
-          <span className="px-2.5 py-0.5 rounded-sm bg-bone/70 border border-hairline">
-            .JPG / .JPEG
-          </span>
-          <span className="px-2.5 py-0.5 rounded-sm bg-bone/70 border border-hairline">
-            .PNG
-          </span>
-          <span className="px-2.5 py-0.5 rounded-sm bg-bone/70 border border-hairline">
-            .WEBP
-          </span>
-        </div>
+        {/* Supported Format Line */}
+        <p className="mt-6 text-[11px] font-mono tracking-[0.14em] text-stone/80 uppercase">
+          JPG &middot; PNG &middot; WEBP
+        </p>
       </div>
 
       {/* Skipped / Warning Banner */}

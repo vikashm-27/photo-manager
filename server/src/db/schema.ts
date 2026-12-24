@@ -15,7 +15,7 @@ import {
 
 export const userRoleEnum = pgEnum("user_role", ["admin", "staff", "super_admin"]);
 
-export const studioPlanEnum = pgEnum("studio_plan", ["trial", "starter", "pro"]);
+export const studioPlanEnum = pgEnum("studio_plan", ["trial", "starter", "boutique", "pro"]);
 
 export const studios = pgTable(
   "studios",
@@ -34,6 +34,16 @@ export const studios = pgTable(
     eventLimit: integer("event_limit").default(3).notNull(),
     tokenVersion: integer("token_version").default(1).notNull(),
     lastQuotaAlertPct: integer("last_quota_alert_pct").default(0).notNull(),
+    isSuspended: boolean("is_suspended").default(false).notNull(),
+    suspendedReason: text("suspended_reason"),
+    internalNotes: text("internal_notes"),
+    trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
+    instagramUrl: text("instagram_url"),
+    whatsappNumber: text("whatsapp_number"),
+    websiteUrl: text("website_url"),
+    razorpayCustomerId: text("razorpay_customer_id"),
+    razorpaySubscriptionId: text("razorpay_subscription_id"),
+    subscriptionStatus: text("subscription_status").default("inactive").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [uniqueIndex("studios_slug_idx").on(table.slug)]
@@ -111,6 +121,8 @@ export const events = pgTable(
     coverPhotoId: uuid("cover_photo_id"),
     pinVersion: integer("pin_version").default(1).notNull(),
     watermarkEnabled: boolean("watermark_enabled").default(false).notNull(),
+    allowGuestDownloads: boolean("allow_guest_downloads").default(false).notNull(),
+    coverStyle: text("cover_style").default("full").notNull(),
     status: eventStatusEnum("status").default("draft").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     expiryWarned: boolean("expiry_warned").default(false).notNull(),
@@ -272,3 +284,39 @@ export const auditLogs = pgTable(
     index("audit_logs_created_at_idx").on(table.createdAt),
   ]
 );
+
+export const billingWebhookEvents = pgTable("billing_webhook_events", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  providerEventId: text("provider_event_id").notNull().unique(),
+  eventType: text("event_type").notNull(),
+  processedAt: timestamp("processed_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const platformSettings = pgTable("platform_settings", {
+  id: integer("id").primaryKey(),
+  signupsEnabled: boolean("signups_enabled").default(true).notNull(),
+  maintenanceMode: boolean("maintenance_mode").default(false).notNull(),
+  announcementBanner: text("announcement_banner"),
+  announcementEnabled: boolean("announcement_enabled").default(false).notNull(),
+  defaultStorageLimitBytes: bigint("default_storage_limit_bytes", { mode: "number" })
+    .default(5 * 1024 * 1024 * 1024)
+    .notNull(),
+  defaultEventLimit: integer("default_event_limit").default(3).notNull(),
+  faceSearchGloballyEnabled: boolean("face_search_globally_enabled").default(true).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+});
+
+export const supportSessions = pgTable("support_sessions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  ownerUserId: uuid("owner_user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  targetStudioId: uuid("target_studio_id")
+    .notNull()
+    .references(() => studios.id, { onDelete: "cascade" }),
+  reason: text("reason").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  endedAt: timestamp("ended_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});

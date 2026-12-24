@@ -345,6 +345,7 @@ export default function EventUpload() {
         const ids = new Set(res.selections.map((s) => s.photoId));
         setSelectedPhotoIds(ids);
         persistSelectionCache(ids);
+        setEvent((prev) => (prev ? { ...prev, selectionCount: ids.size } : prev));
       })
       .catch(() => undefined);
   }, [loadEvent, id]);

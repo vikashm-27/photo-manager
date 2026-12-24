@@ -23,8 +23,24 @@ import { requireAdmin, type AuthenticatedRequest } from "../middleware/requireAd
 const router = Router();
 router.use(requireAdmin);
 
-function generateSlug(length = 12): string {
-  return crypto.randomBytes(9).toString("base64url").slice(0, length);
+function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 42);
+}
+
+async function generateReadableSlug(name: string): Promise<string> {
+  const base = slugify(name) || crypto.randomBytes(6).toString("hex").slice(0, 8);
+  const [existing] = await db
+    .select({ id: events.id })
+    .from(events)
+    .where(eq(events.slug, base))
+    .limit(1);
+  if (!existing) return base;
+  const suffix = crypto.randomBytes(2).toString("hex");
+  return `${base}-${suffix}`;
 }
 
 const createEventSchema = z.object({
@@ -89,7 +105,6 @@ router.get("/", async (req: AuthenticatedRequest, res) => {
       count: sql<number>`count(*)::int`,
     })
     .from(selections)
-    .where(eq(selections.studioId, studioId))
     .groupBy(selections.eventId);
 
   const allFolders = await db
@@ -178,7 +193,7 @@ router.post("/", async (req: AuthenticatedRequest, res) => {
   }
 
   const passwordHash = await hashPassword(data.password);
-  const slug = generateSlug(12);
+  const slug = await generateReadableSlug(data.name.trim() || data.clientName.trim());
 
   const [created] = await db
     .insert(events)
@@ -328,7 +343,7 @@ router.get("/:id", async (req: AuthenticatedRequest, res) => {
   const [selectionStats] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(selections)
-    .where(and(eq(selections.eventId, eventId), eq(selections.studioId, studioId)));
+    .where(eq(selections.eventId, eventId));
 
   res.json({
     event: {

@@ -10,6 +10,7 @@ import adminUploadsRoutes from "./routes/adminUploads";
 import superAdminRoutes from "./routes/superAdmin";
 import galleryRoutes from "./routes/gallery";
 import mediaRoutes from "./routes/media";
+import webhookRoutes from "./routes/webhooks";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -78,6 +79,8 @@ app.use(
 );
 
 app.use(cookieParser());
+// Mount raw-body webhook route BEFORE express.json() for HMAC signature verification
+app.use("/api/webhooks", express.raw({ type: "application/json" }), webhookRoutes);
 app.use(express.json({ limit: "100kb" }));
 
 app.get("/health", (_req, res) => {

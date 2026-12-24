@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import Landing from "./pages/public/Landing";
+import DemoGallery from "./pages/public/DemoGallery";
 import Gallery from "./pages/client/Gallery";
 import ErrorBoundary from "./components/ErrorBoundary";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
@@ -13,6 +14,7 @@ const EventUpload = lazy(() => import("./pages/admin/EventUpload"));
 const EventSelections = lazy(() => import("./pages/admin/EventSelections"));
 const Settings = lazy(() => import("./pages/admin/Settings"));
 const SuperAdminDashboard = lazy(() => import("./pages/super-admin/SuperAdminDashboard"));
+const SUPER_ADMIN_PATH = import.meta.env.VITE_SUPER_ADMIN_PATH || "/super-admin";
 
 export default function App() {
   return (
@@ -26,6 +28,7 @@ export default function App() {
       >
         <Routes>
           <Route path="/" element={<Landing />} />
+          <Route path="/demo" element={<DemoGallery />} />
           <Route path="/login" element={<Login />} />
           <Route path="/admin/login" element={<Login />} />
           <Route path="/admin/signup" element={<Signup />} />
@@ -63,7 +66,7 @@ export default function App() {
             }
           />
           <Route
-            path="/super-admin"
+            path={SUPER_ADMIN_PATH}
             element={
               <ProtectedRoute requireRole="super_admin">
                 <SuperAdminDashboard />

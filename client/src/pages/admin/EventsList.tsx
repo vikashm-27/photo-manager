@@ -27,6 +27,7 @@ import {
   Moon,
   Sun,
   Shield,
+  Settings as SettingsIcon,
 } from "lucide-react";
 import { useTheme } from "../../lib/theme";
 import QrCardModal from "../../components/admin/QrCardModal";
@@ -231,32 +232,38 @@ export default function EventsList() {
     <div className="min-h-screen bg-alabaster text-ink">
       {/* Top Studio Header */}
       <header className="bg-alabaster/90 backdrop-blur-md border-b border-hairline sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <Link
               to="/"
-              className="flex items-baseline gap-2"
+              className="flex items-center gap-2.5 shrink-0"
               title="Mementa Home"
             >
-              <span className="font-serif text-xl tracking-tight text-ink">
-                Mementa
-              </span>
-              <span className="hidden sm:inline text-[11px] uppercase tracking-[0.2em] text-stone">
+              <img
+                src="/mementa-logo.png"
+                alt="Mementa"
+                className="h-6 sm:h-7 w-auto mix-blend-multiply dark:invert"
+              />
+              <span className="hidden sm:inline text-[10px] uppercase tracking-[0.2em] text-stone border-l border-hairline pl-2.5">
                 Workspace
               </span>
             </Link>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-2.5">
             {user && (
-              <span className="text-xs text-stone hidden sm:inline px-3 py-1 rounded-sm bg-bone border border-hairline">
+              <Link
+                to="/admin/settings"
+                title="Studio Settings"
+                className="text-xs text-stone hover:text-ink hidden md:inline px-3 py-1.5 rounded-sm bg-bone border border-hairline transition-colors"
+              >
                 {user.name}
-              </span>
+              </Link>
             )}
             {user?.role === "super_admin" && (
               <Link
                 to="/super-admin"
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-sm bg-bone border border-hairline text-ink hover:bg-ink hover:text-alabaster transition-colors"
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs font-medium rounded-sm bg-bone border border-hairline text-ink hover:bg-ink hover:text-alabaster transition-colors"
                 title="Super Admin Console"
               >
                 <Shield className="w-3.5 h-3.5" />
@@ -266,11 +273,20 @@ export default function EventsList() {
             <button
               type="button"
               onClick={() => setShowCreate(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-ink text-alabaster text-xs font-medium tracking-wide rounded-sm hover:bg-ink/90 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 bg-ink text-alabaster text-xs font-medium tracking-wide rounded-sm hover:bg-ink/90 transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>New Event</span>
+              <span className="hidden sm:inline">New Event</span>
+              <span className="sm:hidden">New</span>
             </button>
+            <Link
+              to="/admin/settings"
+              title="Studio Settings"
+              aria-label="Studio Settings"
+              className="p-2 rounded-sm text-stone hover:text-ink hover:bg-bone border border-transparent hover:border-hairline transition-colors"
+            >
+              <SettingsIcon className="w-4 h-4" />
+            </Link>
             <button
               type="button"
               onClick={toggleTheme}
@@ -473,11 +489,7 @@ export default function EventsList() {
                         Active Spotlight
                       </span>
                       <span
-                        className={`text-[11px] font-medium px-2.5 py-0.5 rounded-sm capitalize backdrop-blur-sm border border-black/5 ${
-                          activeEv.status === "ready"
-                            ? "bg-white/90 text-emerald-800"
-                            : `bg-alabaster/95 ${STATUS_STYLES[activeEv.status]}`
-                        }`}
+                        className="text-[11px] font-medium px-2.5 py-0.5 rounded-sm capitalize bg-paper/95 text-darkroom border border-hairline shadow-xs"
                       >
                         {activeEv.status}
                       </span>
@@ -548,7 +560,7 @@ export default function EventsList() {
                           {activeEv.selectionCount} / {activeEv.selectionLimit} ({pct}%)
                         </span>
                       </div>
-                      <div className="w-full h-1.5 bg-bone rounded-sm overflow-hidden">
+                      <div className="w-full h-1.5 bg-hairline rounded-sm overflow-hidden">
                         <div
                           className={`h-full rounded-sm transition-all duration-300 ${
                             pct >= 100 ? "bg-sage" : "bg-bronze"
@@ -563,7 +575,7 @@ export default function EventsList() {
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <KeyRound className="w-3.5 h-3.5 text-bronze shrink-0" />
-                          <span className="text-stone">Password:</span>
+                          <span className="text-stone">Gallery PIN:</span>
                           <span className="font-mono text-ink truncate">
                             {activeEv.galleryPasscode
                               ? revealedPasswordId === activeEv.id
