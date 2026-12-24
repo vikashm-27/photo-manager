@@ -42,6 +42,8 @@ export default function Settings() {
       .catch((err) => {
         if (err instanceof ApiError && err.status === 401) {
           navigate("/login", { replace: true });
+        } else {
+          setError(err instanceof ApiError ? err.message : "Failed to load studio settings");
         }
       })
       .finally(() => setLoading(false));
@@ -90,10 +92,21 @@ export default function Settings() {
     }
   }
 
-  if (loading || !studio) {
+  if (loading) {
     return (
       <div className="min-h-screen bg-alabaster flex items-center justify-center text-xs text-stone">
         Loading studio settings...
+      </div>
+    );
+  }
+
+  if (!studio) {
+    return (
+      <div className="min-h-screen bg-alabaster flex flex-col items-center justify-center gap-3 px-4 text-center">
+        <p className="text-sm text-red-700">{error || "Could not load studio settings."}</p>
+        <Link to="/admin" className="text-xs text-ink underline underline-offset-4">
+          Back to Workspace
+        </Link>
       </div>
     );
   }
