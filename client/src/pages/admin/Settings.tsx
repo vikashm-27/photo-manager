@@ -1,7 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, CheckCircle2, Palette, Upload } from "lucide-react";
-import { apiFetch, ApiError, clearAdminTokens, MEDIA_BASE } from "../../lib/api";
+import { ArrowLeft, CheckCircle2, LogOut, Palette, Upload } from "lucide-react";
+import {
+  apiFetch,
+  ApiError,
+  clearAdminTokens,
+  MEDIA_BASE,
+} from "../../lib/api";
+import { BRAND } from "../../config/brand";
 
 interface StudioProfile {
   id: string;
@@ -69,7 +75,7 @@ export default function Settings() {
       );
       await fetch(uploadUrl, {
         method: "PUT",
-        headers: { "Content-Type": "image/webp" },
+        headers: { "Content-Type": file.type || "image/webp" },
         body: file,
       });
       const logoUrl = MEDIA_BASE ? `${MEDIA_BASE}/${key}` : key;
@@ -86,7 +92,7 @@ export default function Settings() {
 
   if (loading || !studio) {
     return (
-      <div className="min-h-screen bg-[#09090b] flex items-center justify-center text-sm text-zinc-400">
+      <div className="min-h-screen bg-alabaster flex items-center justify-center text-xs text-stone">
         Loading studio settings...
       </div>
     );
@@ -94,45 +100,80 @@ export default function Settings() {
 
   const usedMb = (studio.storageUsedBytes / (1024 * 1024)).toFixed(1);
   const limitGb = (studio.storageLimitBytes / (1024 * 1024 * 1024)).toFixed(1);
+  const usedPct =
+    studio.storageLimitBytes > 0
+      ? Math.min(100, Math.round((studio.storageUsedBytes / studio.storageLimitBytes) * 100))
+      : 0;
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-zinc-100">
-      <header className="bg-zinc-950/85 backdrop-blur-xl border-b border-white/10 sticky top-0 z-30">
-        <div className="max-w-3xl mx-auto px-6 h-16 flex items-center gap-3.5">
-          <Link
-            to="/admin"
-            className="p-2 rounded-full text-zinc-400 hover:text-white hover:bg-white/5 transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </Link>
-          <div>
-            <h1 className="font-bold text-lg text-white">Studio Settings</h1>
-            <p className="text-xs text-zinc-400">
-              Branding, subdomain, and storage quota ({usedMb} MB / {limitGb} GB)
-            </p>
+    <div className="min-h-screen bg-alabaster text-ink">
+      <header className="bg-alabaster/90 backdrop-blur-md border-b border-hairline sticky top-0 z-30">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Link
+              to="/admin"
+              className="p-2 rounded-sm text-stone hover:text-ink hover:bg-bone border border-transparent hover:border-hairline transition-colors shrink-0"
+              title="Back to Workspace"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </Link>
+            <div className="min-w-0">
+              <h1 className="font-serif text-lg sm:text-xl text-ink truncate">
+                Studio Settings
+              </h1>
+              <p className="text-[11px] text-stone tabular-nums truncate">
+                Branding, domain &amp; storage ({usedMb} MB / {limitGb} GB)
+              </p>
+            </div>
           </div>
+          <span className="px-2.5 py-1 rounded-sm text-[10px] font-mono uppercase tracking-wider bg-bone border border-hairline text-ink shrink-0">
+            {studio.plan}
+          </span>
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-6 py-8 space-y-6">
+      <main className="max-w-3xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+        {/* Storage Overview */}
+        <div className="bg-bone/50 border border-hairline rounded-sm p-5 space-y-2.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="uppercase tracking-[0.14em] text-[10px] text-stone font-medium">
+              Storage Usage
+            </span>
+            <span className="font-mono text-ink tabular-nums">
+              {usedMb} MB / {limitGb} GB ({usedPct}%)
+            </span>
+          </div>
+          <div className="w-full h-1.5 bg-hairline rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all ${
+                usedPct >= 90 ? "bg-red-700" : "bg-bronze"
+              }`}
+              style={{ width: `${usedPct}%` }}
+            />
+          </div>
+          <p className="text-[11px] text-stone">
+            Event slots limit: <span className="font-mono text-ink">{studio.eventLimit}</span> active events.
+          </p>
+        </div>
+
         <form
           onSubmit={handleSave}
-          className="bg-zinc-900/80 border border-white/10 rounded-2xl p-6 space-y-5"
+          className="bg-alabaster border border-hairline rounded-sm p-6 space-y-5"
         >
           {error && (
-            <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3.5 py-2.5">
+            <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-sm px-3.5 py-2.5">
               {error}
             </div>
           )}
           {savedMsg && (
-            <div className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-3.5 py-2.5 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4" />
+            <div className="text-xs text-sage bg-sage/10 border border-sage/25 rounded-sm px-3.5 py-2.5 flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{savedMsg}</span>
             </div>
           )}
 
           <div>
-            <label className="block text-[11px] uppercase tracking-wider text-zinc-400 font-medium mb-1.5">
+            <label className="block text-[11px] uppercase tracking-[0.14em] text-stone font-medium mb-1.5">
               Studio Name
             </label>
             <input
@@ -140,22 +181,24 @@ export default function Settings() {
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-sm border border-white/10 rounded-xl bg-zinc-950 text-zinc-100 focus:outline-none focus:border-indigo-500"
+              className="w-full px-3.5 py-2.5 text-sm border border-hairline rounded-sm bg-bone/40 text-ink focus:outline-none focus:border-ink transition-colors"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] uppercase tracking-wider text-zinc-400 font-medium mb-1.5">
-              Studio Subdomain Preview
+            <label className="block text-[11px] uppercase tracking-[0.14em] text-stone font-medium mb-1.5">
+              Studio Domain Preview
             </label>
-            <div className="px-3.5 py-2.5 text-xs font-mono border border-white/10 rounded-xl bg-zinc-950/60 text-indigo-300">
-              https://{studio.slug}.mementa.com
+            <div className="px-3.5 py-2.5 text-xs font-mono border border-hairline rounded-sm bg-bone/60 text-stone">
+              {studio.customDomain
+                ? `https://${studio.customDomain}`
+                : `https://${studio.slug}.${BRAND.rootDomain}`}
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-[11px] uppercase tracking-wider text-zinc-400 font-medium mb-1.5">
+              <label className="block text-[11px] uppercase tracking-[0.14em] text-stone font-medium mb-1.5">
                 Accent Color
               </label>
               <div className="flex items-center gap-3">
@@ -163,21 +206,21 @@ export default function Settings() {
                   type="color"
                   value={brandColor}
                   onChange={(e) => setBrandColor(e.target.value)}
-                  className="w-10 h-10 rounded-lg border border-white/10 bg-zinc-950 cursor-pointer"
+                  className="w-10 h-10 rounded-sm border border-hairline bg-bone cursor-pointer"
                 />
-                <span className="text-xs font-mono text-zinc-300 flex items-center gap-1.5">
-                  <Palette className="w-3.5 h-3.5 text-zinc-500" />
+                <span className="text-xs font-mono text-ink flex items-center gap-1.5">
+                  <Palette className="w-3.5 h-3.5 text-bronze" />
                   {brandColor}
                 </span>
               </div>
             </div>
 
             <div>
-              <label className="block text-[11px] uppercase tracking-wider text-zinc-400 font-medium mb-1.5">
+              <label className="block text-[11px] uppercase tracking-[0.14em] text-stone font-medium mb-1.5">
                 Studio Logo (WebP / PNG)
               </label>
-              <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-white/15 bg-zinc-950 text-xs font-medium text-zinc-200 hover:bg-zinc-800 cursor-pointer">
-                <Upload className="w-3.5 h-3.5 text-indigo-400" />
+              <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-sm border border-hairline bg-bone/60 text-xs font-medium text-ink hover:border-ink/40 transition-colors cursor-pointer">
+                <Upload className="w-3.5 h-3.5 text-bronze" />
                 <span>Upload Logo</span>
                 <input
                   type="file"
@@ -192,7 +235,7 @@ export default function Settings() {
             </div>
           </div>
 
-          <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+          <div className="pt-4 border-t border-hairline flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
               onClick={async () => {
@@ -200,14 +243,15 @@ export default function Settings() {
                 clearAdminTokens();
                 navigate("/login", { replace: true });
               }}
-              className="px-4 py-2 border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs font-medium rounded-xl hover:bg-rose-500/20 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 border border-red-200 bg-red-50 text-red-700 text-xs font-medium rounded-sm hover:bg-red-100 transition-colors cursor-pointer"
             >
+              <LogOut className="w-3.5 h-3.5" />
               Log out all devices
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-5 py-2.5 bg-white text-zinc-950 text-xs font-semibold rounded-xl hover:bg-zinc-200 disabled:opacity-50 cursor-pointer"
+              className="px-5 py-2.5 bg-ink text-alabaster text-xs font-medium tracking-wide rounded-sm hover:bg-ink/90 disabled:opacity-50 transition-colors cursor-pointer"
             >
               {saving ? "Saving..." : "Save Settings"}
             </button>

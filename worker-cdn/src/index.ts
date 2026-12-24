@@ -106,7 +106,7 @@ export default {
         headers: {
           ...corsHeaders,
           "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type",
+          "Access-Control-Allow-Headers": "Content-Type, Authorization",
           "Access-Control-Max-Age": "86400",
         },
       });
@@ -138,9 +138,19 @@ export default {
       ? `studios/${studioId}/events/${eventId}/${folderType}/${filename}`
       : `events/${eventId}/${folderType}/${filename}`;
 
-    // 1. Verify gallery_session or admin_session cookie
+    // 1. Verify gallery_session or admin_session via cookie, Authorization: Bearer, or ?token=
     const cookies = parseCookies(request.headers.get("Cookie"));
-    const token = cookies["gallery_session"] || cookies["admin_session"];
+    const authHeader = request.headers.get("Authorization");
+    const bearerToken =
+      authHeader && authHeader.startsWith("Bearer ")
+        ? authHeader.slice(7).trim()
+        : "";
+    const queryToken = url.searchParams.get("token")?.trim() || "";
+    const token =
+      cookies["gallery_session"] ||
+      cookies["admin_session"] ||
+      bearerToken ||
+      queryToken;
     if (!token || !env.JWT_SECRET) {
       return new Response("Forbidden", { status: 403 });
     }

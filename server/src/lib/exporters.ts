@@ -9,7 +9,11 @@ function stripControls(value: string): string {
 }
 
 function escapeCsvCell(value: string): string {
-  const clean = stripControls(value);
+  let clean = stripControls(value);
+  // Neutralize spreadsheet formula injection prefixes (=, +, -, @)
+  if (/^[=+\-@\t\r]/.test(clean)) {
+    clean = `'${clean}`;
+  }
   if (/[",]/.test(clean)) {
     return `"${clean.replace(/"/g, '""')}"`;
   }
@@ -29,10 +33,10 @@ export function generateCsv(rows: ExportSelectionRow[]): string {
 }
 
 export function generateTxt(rows: ExportSelectionRow[]): string {
-  // Neutralize CR/LF and shell metacharacters in exported filename list
+  // Strictly allowlist safe filenames and reject path traversal (..)
   return rows
     .map((r) => stripControls(r.originalFilename).replace(/[\\/:*?"<>|%&!^;$`]/g, ""))
-    .filter(Boolean)
+    .filter((name) => Boolean(name) && !name.includes("..") && /^[A-Za-z0-9._ -]+$/.test(name))
     .join("\n");
 }
 
@@ -67,16 +71,26 @@ export function generateWindowsBat(): string {
   return `@echo off
 setlocal disabledelayedexpansion
 
-if not exist "selected.txt" (
+set "LIST_FILE="
+if exist "selected.txt" (
+  set "LIST_FILE=selected.txt"
+) else (
+  for /f "delims=" %%L in ('dir /b /o-d "selected*.txt" 2^>nul') do (
+    if not defined LIST_FILE set "LIST_FILE=%%L"
+  )
+)
+
+if not defined LIST_FILE (
   echo ERROR: Please place selected.txt in the same folder as this script.
   pause
   exit /b 1
 )
 
+echo Using selection list: "%LIST_FILE%"
 if not exist "Selected_For_Album" mkdir "Selected_For_Album"
 
 set COPIED=0
-for /f "usebackq delims=" %%F in ("selected.txt") do (
+for /f "usebackq delims=" %%F in ("%LIST_FILE%") do (
   set "RAW_NAME=%%~nF"
   setlocal enabledelayedexpansion
   set "BASE=!RAW_NAME!"

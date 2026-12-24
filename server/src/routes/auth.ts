@@ -5,7 +5,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { generateSecret, generateURI, verifySync } from "otplib";
 import { z } from "zod";
 import { db } from "../db";
-import { adminSessions, studios, users } from "../db/schema";
+import { adminSessions, passwordResetTokens, studios, users } from "../db/schema";
 import {
   ADMIN_COOKIE_NAME,
   ADMIN_REFRESH_COOKIE_NAME,
@@ -507,6 +507,153 @@ router.post("/2fa/verify", requireAdmin, async (req: AuthenticatedRequest, res) 
 
   await issueAdminSession(res, req.user!);
   res.json({ ok: true, totpEnabled: true });
+});
+
+const forgotPasswordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(req.ip || "unknown"),
+  message: { error: "Too many reset requests. Please try again in 15 minutes." },
+});
+
+router.post("/forgot-password", forgotPasswordLimiter, async (req, res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  if (!email) {
+    res.status(400).json({ error: "Email is required" });
+    return;
+  }
+
+  // Always return a generic success message to prevent email enumeration
+  const genericResponse = {
+    ok: true,
+    message: "If an account exists for that email, a password reset link has been sent.",
+  };
+
+  try {
+    const [user] = await db
+      .select({ id: users.id, email: users.email, name: users.name })
+      .from(users)
+      .where(eq(users.email, email))
+      .limit(1);
+
+    if (!user) {
+      res.json(genericResponse);
+      return;
+    }
+
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    const tokenHash = hashToken(rawToken);
+    const expiresAt = new Date(Date.now() + 30 * 60 * 1000); // 30 minutes
+
+    await db.insert(passwordResetTokens).values({
+      userId: user.id,
+      tokenHash,
+      expiresAt,
+    });
+
+    const frontendUrl = (process.env.FRONTEND_URL || process.env.CLIENT_ORIGIN || "http://localhost:5173")
+      .split(",")[0]
+      .trim()
+      .replace(/\/$/, "");
+    const resetLink = `${frontendUrl}/admin/reset-password?token=${rawToken}`;
+
+    const resendKey = process.env.RESEND_API_KEY;
+    const emailFrom = process.env.EMAIL_FROM || process.env.FROM_EMAIL || "noreply@mementa.com";
+    if (resendKey) {
+      await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: emailFrom,
+          to: [user.email],
+          subject: "Reset your Mementa password",
+          html: `<p>Hi ${user.name},</p><p>Click the link below to reset your password (expires in 30 minutes):</p><p><a href="${resetLink}">${resetLink}</a></p><p>If you didn't request this, you can safely ignore this email.</p>`,
+        }),
+      }).catch(() => undefined);
+    } else {
+      console.log(`[DEV] Password reset link for ${user.email}: ${resetLink}`);
+    }
+  } catch (err) {
+    console.error("Forgot password error:", err);
+  }
+
+  res.json(genericResponse);
+});
+
+const resetPasswordSchema = z.object({
+  token: z.string().min(10, "Reset token is required"),
+  password: z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .regex(/[A-Z]/, "Password must include an uppercase letter")
+    .regex(/[a-z]/, "Password must include a lowercase letter")
+    .regex(/[0-9]/, "Password must include a number"),
+});
+
+router.post("/reset-password", forgotPasswordLimiter, async (req, res) => {
+  const parsed = resetPasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid input" });
+    return;
+  }
+
+  const tokenHash = hashToken(parsed.data.token.trim());
+  const [record] = await db
+    .select()
+    .from(passwordResetTokens)
+    .where(and(eq(passwordResetTokens.tokenHash, tokenHash), isNull(passwordResetTokens.usedAt)))
+    .limit(1);
+
+  if (!record || record.expiresAt.getTime() < Date.now()) {
+    res.status(400).json({ error: "Reset link is invalid or has expired." });
+    return;
+  }
+
+  const [user] = await db
+    .select({ id: users.id, studioId: users.studioId })
+    .from(users)
+    .where(eq(users.id, record.userId))
+    .limit(1);
+
+  if (!user) {
+    res.status(400).json({ error: "Account not found." });
+    return;
+  }
+
+  const passwordHash = await hashPassword(parsed.data.password);
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(users)
+      .set({ passwordHash, failedLoginAttempts: 0, lockedUntil: null })
+      .where(eq(users.id, user.id));
+
+    await tx
+      .update(passwordResetTokens)
+      .set({ usedAt: new Date() })
+      .where(eq(passwordResetTokens.id, record.id));
+
+    await tx
+      .update(adminSessions)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(adminSessions.userId, user.id), isNull(adminSessions.revokedAt)));
+
+    if (user.studioId) {
+      await tx
+        .update(studios)
+        .set({ tokenVersion: sql`${studios.tokenVersion} + 1` })
+        .where(eq(studios.id, user.studioId));
+    }
+  });
+
+  res.clearCookie(ADMIN_COOKIE_NAME, getAuthCookieOptions(0));
+  res.clearCookie(ADMIN_REFRESH_COOKIE_NAME, getAuthCookieOptions(0));
+  res.json({ ok: true, message: "Password reset successfully. You can now sign in." });
 });
 
 router.get("/me", requireAdmin, (req: AuthenticatedRequest, res) => {

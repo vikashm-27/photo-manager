@@ -10,6 +10,7 @@ import {
   photoFaces,
   photos,
   selections,
+  studios,
   submissions,
 } from "../db/schema";
 import {
@@ -144,11 +145,13 @@ router.get("/:slug/meta", requireGallerySession, async (req: GalleryRequest, res
   const [event] = await db
     .select({
       id: events.id,
+      studioId: events.studioId,
       slug: events.slug,
       name: events.name,
       clientName: events.clientName,
       eventDate: events.eventDate,
       selectionLimit: events.selectionLimit,
+      coverPhotoId: events.coverPhotoId,
       status: events.status,
       expiresAt: events.expiresAt,
     })
@@ -182,9 +185,40 @@ router.get("/:slug/meta", requireGallerySession, async (req: GalleryRequest, res
     .from(photos)
     .where(eq(photos.eventId, eventId));
 
+  let coverPhotoKey: string | null = null;
+  if (event.coverPhotoId) {
+    const [chosen] = await db
+      .select({ previewKey: photos.previewKey })
+      .from(photos)
+      .where(and(eq(photos.id, event.coverPhotoId), eq(photos.eventId, eventId)))
+      .limit(1);
+    coverPhotoKey = chosen?.previewKey ?? null;
+  }
+  if (!coverPhotoKey) {
+    const [firstPhoto] = await db
+      .select({ previewKey: photos.previewKey })
+      .from(photos)
+      .where(eq(photos.eventId, eventId))
+      .orderBy(asc(photos.createdAt))
+      .limit(1);
+    coverPhotoKey = firstPhoto?.previewKey ?? null;
+  }
+
+  let studioName: string | null = null;
+  if (event.studioId) {
+    const [st] = await db
+      .select({ name: studios.name })
+      .from(studios)
+      .where(eq(studios.id, event.studioId))
+      .limit(1);
+    studioName = st?.name ?? null;
+  }
+
   res.json({
     event: {
       ...event,
+      coverPhotoKey,
+      studioName,
       totalPhotos: photoStats?.count ?? 0,
       totalSelected: selStats?.count ?? 0,
       folders: eventFolders,

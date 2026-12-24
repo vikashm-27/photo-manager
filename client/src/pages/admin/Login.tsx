@@ -22,12 +22,31 @@ export default function Login() {
   const [totpCode, setTotpCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [forgotMode, setForgotMode] = useState(false);
+  const [forgotSent, setForgotSent] = useState(false);
 
   useEffect(() => {
     apiFetch<{ user: AdminUser }>("/admin/auth/me")
       .then(() => navigate("/admin", { replace: true }))
       .catch(() => {});
   }, [navigate]);
+
+  async function handleForgotPassword(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      await apiFetch("/auth/forgot-password", {
+        method: "POST",
+        body: JSON.stringify({ email }),
+      });
+      setForgotSent(true);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not send reset link.");
+    } finally {
+      setLoading(false);
+    }
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -195,15 +214,49 @@ export default function Login() {
               </div>
             )}
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-2.5 bg-[#141413] text-[#FAF9F6] text-xs font-medium tracking-wide rounded-full hover:bg-zinc-800 disabled:opacity-50 transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
-            >
-              {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              {loading ? "Signing in..." : requires2FA ? "Verify Code" : "Sign In"}
-              {!loading && <ArrowRight className="w-3.5 h-3.5" />}
-            </button>
+            <div className="flex items-center justify-between pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setForgotSent(false);
+                  setForgotMode((m) => !m);
+                }}
+                className="text-xs text-[#6B6862] hover:text-[#141413] transition-colors cursor-pointer"
+              >
+                {forgotMode ? "← Back to sign in" : "Forgot password?"}
+              </button>
+            </div>
+
+            {forgotMode ? (
+              <div className="space-y-4">
+                {forgotSent ? (
+                  <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3.5 py-2.5">
+                    If an account exists for that email, a password reset link has been sent.
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={loading || !email.trim()}
+                    onClick={(e) => void handleForgotPassword(e)}
+                    className="w-full py-2.5 bg-[#141413] text-[#FAF9F6] text-xs font-medium tracking-wide rounded-full hover:bg-zinc-800 disabled:opacity-50 transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
+                  >
+                    {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    {loading ? "Sending..." : "Send Reset Link"}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-2.5 bg-[#141413] text-[#FAF9F6] text-xs font-medium tracking-wide rounded-full hover:bg-zinc-800 disabled:opacity-50 transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
+              >
+                {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {loading ? "Signing in..." : requires2FA ? "Verify Code" : "Sign In"}
+                {!loading && <ArrowRight className="w-3.5 h-3.5" />}
+              </button>
+            )}
           </form>
 
           <div className="pt-4 border-t border-[#E8E5DF] flex flex-col gap-2 text-xs text-[#6B6862]">

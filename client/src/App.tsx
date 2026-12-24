@@ -7,6 +7,7 @@ import ProtectedRoute from "./components/auth/ProtectedRoute";
 
 const Login = lazy(() => import("./pages/admin/Login"));
 const Signup = lazy(() => import("./pages/admin/Signup"));
+const ResetPassword = lazy(() => import("./pages/admin/ResetPassword"));
 const EventsList = lazy(() => import("./pages/admin/EventsList"));
 const EventUpload = lazy(() => import("./pages/admin/EventUpload"));
 const EventSelections = lazy(() => import("./pages/admin/EventSelections"));
@@ -28,6 +29,7 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/admin/login" element={<Login />} />
           <Route path="/admin/signup" element={<Signup />} />
+          <Route path="/admin/reset-password" element={<ResetPassword />} />
           <Route
             path="/admin"
             element={

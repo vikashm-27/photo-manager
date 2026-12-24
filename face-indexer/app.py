@@ -15,8 +15,14 @@ from pydantic import BaseModel
 app = FastAPI(title="AuraFace-v1 Face Embedding Service")
 
 FACE_SECRET = os.getenv("FACE_SERVICE_SECRET", "")
+REQUIRE_AUTH = os.getenv("REQUIRE_AUTH", "").lower() in ("1", "true", "yes")
 _session: Optional[ort.InferenceSession] = None
 _detector: Optional[cv2.FaceDetectorYN] = None
+
+
+def verify_face_secret(x_face_secret: Optional[str]):
+    if (FACE_SECRET or REQUIRE_AUTH) and (not FACE_SECRET or x_face_secret != FACE_SECRET):
+        raise HTTPException(status_code=401, detail="Unauthorized")
 
 
 def get_models():
@@ -85,7 +91,8 @@ class SelfieRequest(BaseModel):
 
 
 @app.get("/warmup")
-def warmup():
+def warmup(x_face_secret: Optional[str] = Header(default=None)):
+    verify_face_secret(x_face_secret)
     get_models()
     return {"ok": True, "model": "AuraFace-v1"}
 
@@ -95,8 +102,7 @@ def embed_selfie(
     req: SelfieRequest,
     x_face_secret: Optional[str] = Header(default=None),
 ):
-    if FACE_SECRET and x_face_secret != FACE_SECRET:
-        raise HTTPException(status_code=401, detail="Unauthorized")
+    verify_face_secret(x_face_secret)
 
     raw = req.imageBase64.split(",", 1)[-1]
     try:
@@ -122,8 +128,7 @@ def embed_url(
     req: UrlRequest,
     x_face_secret: Optional[str] = Header(default=None),
 ):
-    if FACE_SECRET and x_face_secret != FACE_SECRET:
-        raise HTTPException(status_code=401, detail="Unauthorized")
+    verify_face_secret(x_face_secret)
 
     try:
         resp = http_requests.get(req.url, timeout=20)

@@ -4,6 +4,7 @@ import { Camera, Eye, EyeOff, Lock, Moon, Sparkles, Sun, X, Zap } from "lucide-r
 import {
   apiFetch,
   ApiError,
+  buildMediaUrl,
   setGalleryToken,
   type GalleryMeta,
   type GalleryPhoto,
@@ -448,49 +449,108 @@ export default function Gallery() {
         darkCanvas ? "bg-darkroom text-paper" : "bg-alabaster text-ink"
       }`}
     >
-      {/* Editorial Hero Header */}
-      <div
-        className={`border-b transition-colors duration-200 ${
+      {/* Editorial Magazine Cover Hero */}
+      <section
+        className={`relative border-b overflow-hidden transition-colors duration-200 flex items-end ${
+          meta.coverPhotoKey ? "min-h-[55vh] sm:min-h-[68vh]" : "py-14 sm:py-20"
+        } ${
           darkCanvas
             ? "bg-darkroom-elevated border-darkroom-hairline"
             : "bg-bone/50 border-hairline"
         }`}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-9 sm:py-12 text-center">
-          <p className="text-[10px] uppercase tracking-[0.26em] text-bronze font-medium mb-2">
-            Mementa &middot; Private Proofing
+        {meta.coverPhotoKey && (
+          <>
+            <img
+              src={buildMediaUrl(meta.coverPhotoKey, meta.slug)}
+              alt={meta.name}
+              className="absolute inset-0 w-full h-full object-cover object-[center_25%]"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-darkroom/80 via-darkroom/30 to-darkroom/15" />
+          </>
+        )}
+        <div
+          className={`relative z-10 max-w-7xl w-full mx-auto px-5 sm:px-8 py-10 sm:py-14 text-center ${
+            meta.coverPhotoKey
+              ? "text-paper"
+              : darkCanvas
+                ? "text-paper"
+                : "text-ink"
+          }`}
+        >
+          <p className="text-[10px] uppercase tracking-[0.26em] text-bronze-soft font-medium mb-2.5">
+            {meta.studioName || "Mementa"} &middot; Private Proofing
           </p>
           <p
             className={`text-[11px] uppercase tracking-[0.2em] font-medium ${
-              darkCanvas ? "text-paper/65" : "text-stone"
+              meta.coverPhotoKey
+                ? "text-paper/80"
+                : darkCanvas
+                  ? "text-paper/65"
+                  : "text-stone"
             }`}
           >
             {meta.clientName}
             {meta.eventDate ? ` · ${meta.eventDate}` : ""}
           </p>
-          <h1
-            className={`font-serif text-3xl sm:text-5xl tracking-tight mt-2 ${
-              darkCanvas ? "text-paper" : "text-ink"
-            }`}
-          >
+          <h1 className="font-serif text-4xl sm:text-6xl tracking-tight mt-2 leading-[1.06]">
             {meta.name}
           </h1>
           <p
-            className={`text-xs mt-2.5 tabular-nums ${
-              darkCanvas ? "text-alabaster/60" : "text-stone"
+            className={`text-xs mt-3 tabular-nums ${
+              meta.coverPhotoKey
+                ? "text-paper/80"
+                : darkCanvas
+                  ? "text-paper/65"
+                  : "text-stone"
             }`}
           >
             {meta.totalPhotos} photographs &middot; Select up to {meta.selectionLimit}
           </p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                document
+                  .getElementById("gallery-toolbar")
+                  ?.scrollIntoView({ behavior: "smooth" });
+              }}
+              className={`px-5 py-2.5 rounded-full text-xs font-medium tracking-wide transition-colors cursor-pointer ${
+                meta.coverPhotoKey || darkCanvas
+                  ? "bg-paper text-darkroom hover:bg-paper/90"
+                  : "bg-ink text-alabaster hover:bg-ink/90"
+              }`}
+            >
+              Explore Gallery
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFaceError(null);
+                setShowFaceModal(true);
+              }}
+              className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
+                meta.coverPhotoKey
+                  ? "border-white/35 bg-darkroom/40 backdrop-blur-sm text-paper hover:bg-darkroom/60"
+                  : darkCanvas
+                    ? "border-darkroom-hairline bg-darkroom text-paper hover:border-white/30"
+                    : "border-hairline bg-alabaster text-ink hover:border-ink/40"
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 text-bronze-soft" />
+              <span>Find My Photos</span>
+            </button>
+          </div>
         </div>
-      </div>
+      </section>
 
       {/* Sticky Proofing & Folder Bar */}
       <header
-        className={`sticky top-0 z-30 backdrop-blur-md border-b transition-colors duration-200 ${
+        id="gallery-toolbar"
+        className={`sticky top-0 z-20 backdrop-blur-md border-b transition-colors duration-200 ${
           darkCanvas
-            ? "bg-darkroom/90 border-darkroom-hairline"
-            : "bg-alabaster/90 border-hairline"
+            ? "bg-darkroom/92 border-darkroom-hairline"
+            : "bg-alabaster/92 border-hairline"
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -602,10 +662,10 @@ export default function Gallery() {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-7 pb-24">
+      <main className="max-w-7xl mx-auto px-3 sm:px-6 pt-6 pb-8">
         {displayedPhotos.length === 0 && !loadingPhotos ? (
           <div
-            className={`border rounded-sm py-24 text-center text-sm ${
+            className={`border rounded-sm py-24 text-center text-sm mb-24 ${
               darkCanvas
                 ? "bg-darkroom-elevated border-darkroom-hairline text-paper/60"
                 : "bg-bone/40 border-hairline text-stone"
@@ -630,6 +690,20 @@ export default function Gallery() {
           />
         )}
       </main>
+
+      {/* Minimal Editorial Footer */}
+      <footer
+        className={`border-t pb-28 pt-10 text-center text-xs transition-colors ${
+          darkCanvas
+            ? "border-darkroom-hairline text-paper/55"
+            : "border-hairline text-stone"
+        }`}
+      >
+        <p className="font-serif text-sm mb-1">
+          Photographed by {meta.studioName || "your studio"}
+        </p>
+        <p className="text-[11px] opacity-80">Curated with Mementa</p>
+      </footer>
 
       {lightboxIndex !== null && (
         <LightboxViewer
@@ -667,7 +741,7 @@ export default function Gallery() {
               </button>
             </div>
             <p className="text-xs text-stone leading-relaxed">
-              Processed in memory only, never saved, and used solely to match your photos in this event. Contact studio support for deletion requests.
+              Consent notice (DPDP Act): Your selfie is processed strictly in memory (RAM) to match photos in this event and is never saved or stored.
             </p>
             {faceError && (
               <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-sm px-3 py-2">

@@ -80,6 +80,14 @@ app.use(
 app.use(cookieParser());
 app.use(express.json({ limit: "100kb" }));
 
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok", timestamp: new Date().toISOString() });
+});
+
+app.get("/api/health", (_req, res) => {
+  res.json({ ok: true, service: "mementa-api" });
+});
+
 const generalApiLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 600,
@@ -89,14 +97,6 @@ const generalApiLimiter = rateLimit({
   message: { error: "Too many requests. Please slow down." },
 });
 app.use("/api", generalApiLimiter);
-
-app.get("/health", (_req, res) => {
-  res.json({ status: "ok", timestamp: new Date().toISOString() });
-});
-
-app.get("/api/health", (_req, res) => {
-  res.json({ ok: true, service: "mementa-api" });
-});
 
 app.use("/api/auth", authRoutes);
 app.use("/api/admin/auth", authRoutes);

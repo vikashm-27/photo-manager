@@ -155,7 +155,14 @@ export default function BulkUploader({
         );
         continue;
       }
-      if (!/\.(jpe?g|png|webp|avif|bmp|gif|heic|heif)$/i.test(file.name)) {
+      if (/\.(heic|heif)$/i.test(file.name)) {
+        newWarnings.push(
+          `${file.name}: HEIC/HEIF photos are skipped on this browser to prevent upload freezes—export as JPG/WebP.`
+        );
+        continue;
+      }
+
+      if (!/\.(jpe?g|png|webp|avif|bmp|gif)$/i.test(file.name)) {
         newWarnings.push(`${file.name}: Unsupported file format.`);
         continue;
       }

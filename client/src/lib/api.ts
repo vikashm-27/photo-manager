@@ -218,6 +218,8 @@ export interface GalleryMeta {
   expiresAt: string | null;
   totalPhotos: number;
   totalSelected: number;
+  coverPhotoKey?: string | null;
+  studioName?: string | null;
   folders: FolderItem[];
 }
 
