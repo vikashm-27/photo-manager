@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, CheckCircle2, LogOut, Palette, Upload } from "lucide-react";
+import QRCode from "qrcode";
+import { ArrowLeft, CheckCircle2, LogOut, Palette, ShieldCheck, Upload } from "lucide-react";
 import {
   apiFetch,
   ApiError,
@@ -31,6 +32,11 @@ export default function Settings() {
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [totpQrDataUrl, setTotpQrDataUrl] = useState<string | null>(null);
+  const [totpSecret, setTotpSecret] = useState<string | null>(null);
+  const [totpCode, setTotpCode] = useState("");
+  const [totpLoading, setTotpLoading] = useState(false);
+  const [totpEnabled, setTotpEnabled] = useState(false);
 
   useEffect(() => {
     apiFetch<{ studio: StudioProfile }>("/admin/events/studio")
@@ -89,6 +95,45 @@ export default function Settings() {
       setSavedMsg("Studio logo updated.");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to upload logo");
+    }
+  }
+
+  async function handleSetup2fa() {
+    setError(null);
+    setTotpLoading(true);
+    try {
+      const res = await apiFetch<{ otpauthUrl: string; secret: string }>(
+        "/admin/auth/2fa/setup",
+        { method: "POST" }
+      );
+      const qr = await QRCode.toDataURL(res.otpauthUrl, { width: 180, margin: 1 });
+      setTotpQrDataUrl(qr);
+      setTotpSecret(res.secret);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to start 2FA setup");
+    } finally {
+      setTotpLoading(false);
+    }
+  }
+
+  async function handleVerify2fa(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setTotpLoading(true);
+    try {
+      await apiFetch("/admin/auth/2fa/verify", {
+        method: "POST",
+        body: JSON.stringify({ code: totpCode.trim() }),
+      });
+      setTotpEnabled(true);
+      setTotpQrDataUrl(null);
+      setTotpSecret(null);
+      setTotpCode("");
+      setSavedMsg("2FA enabled successfully.");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Invalid 2FA code");
+    } finally {
+      setTotpLoading(false);
     }
   }
 
@@ -270,6 +315,76 @@ export default function Settings() {
             </button>
           </div>
         </form>
+
+        {/* Two-Factor Authentication (2FA) */}
+        <div className="bg-alabaster border border-hairline rounded-sm p-6 space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5">
+              <ShieldCheck className="w-4 h-4 text-sage" />
+              <div>
+                <h2 className="font-serif text-base text-ink">
+                  Two-Factor Authentication (2FA)
+                </h2>
+                <p className="text-xs text-stone">
+                  Required for Super Admin access using Google Authenticator or Authy.
+                </p>
+              </div>
+            </div>
+            {!totpQrDataUrl && !totpEnabled && (
+              <button
+                type="button"
+                disabled={totpLoading}
+                onClick={() => void handleSetup2fa()}
+                className="px-4 py-2 bg-ink text-alabaster text-xs font-medium rounded-sm hover:bg-ink/90 disabled:opacity-50 cursor-pointer shrink-0"
+              >
+                {totpLoading ? "Starting..." : "Enable 2FA"}
+              </button>
+            )}
+            {totpEnabled && (
+              <span className="text-xs text-sage font-medium">Enabled</span>
+            )}
+          </div>
+
+          {totpQrDataUrl && (
+            <form
+              onSubmit={handleVerify2fa}
+              className="pt-4 border-t border-hairline flex flex-col sm:flex-row items-start sm:items-center gap-5"
+            >
+              <img
+                src={totpQrDataUrl}
+                alt="2FA QR Code"
+                className="w-36 h-36 rounded-sm border border-hairline bg-white p-1.5 shrink-0"
+              />
+              <div className="space-y-3 flex-1 w-full">
+                <p className="text-xs text-stone">
+                  Scan this QR code in your authenticator app, or enter secret:{" "}
+                  <code className="px-1.5 py-0.5 rounded-sm bg-bone font-mono text-[11px] text-ink">
+                    {totpSecret}
+                  </code>
+                </p>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    required
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value)}
+                    placeholder="6-digit code"
+                    className="w-36 px-3 py-2 text-xs font-mono border border-hairline rounded-sm bg-bone/40 text-ink focus:outline-none focus:border-ink"
+                  />
+                  <button
+                    type="submit"
+                    disabled={totpLoading || totpCode.trim().length < 6}
+                    className="px-4 py-2 bg-ink text-alabaster text-xs font-medium rounded-sm hover:bg-ink/90 disabled:opacity-50 cursor-pointer"
+                  >
+                    {totpLoading ? "Verifying..." : "Verify & Enable"}
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
+        </div>
       </main>
     </div>
   );
