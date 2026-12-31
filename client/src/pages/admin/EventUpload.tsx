@@ -79,26 +79,8 @@ export default function EventUpload() {
   const [addingFolder, setAddingFolder] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showQrModal, setShowQrModal] = useState(false);
-  const storageKey = id ? `event_selections_${id}` : "";
-  const [selectedPhotoIds, setSelectedPhotoIds] = useState<Set<string>>(() => {
-    if (!id) return new Set();
-    try {
-      const cached = localStorage.getItem(`event_selections_${id}`);
-      if (cached) return new Set(JSON.parse(cached) as string[]);
-    } catch {
-      // Ignore storage errors
-    }
-    return new Set();
-  });
-
-  function persistSelectionCache(next: Set<string>) {
-    if (!storageKey) return;
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(Array.from(next)));
-    } catch {
-      // Ignore storage errors
-    }
-  }
+  const [selectedPhotoIds, setSelectedPhotoIds] = useState<Set<string>>(new Set());
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [previewPhoto, setPreviewPhoto] = useState<PhotoItem | null>(null);
   const [previewLoaded, setPreviewLoaded] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
@@ -113,66 +95,19 @@ export default function EventUpload() {
   const faceCancelledRef = useRef(false);
 
   function toggleSelectPhoto(photoId: string) {
-    const willSelect = !selectedPhotoIds.has(photoId);
     setSelectedPhotoIds((prev) => {
       const next = new Set(prev);
-      if (willSelect) next.add(photoId);
-      else next.delete(photoId);
-      persistSelectionCache(next);
+      if (next.has(photoId)) next.delete(photoId);
+      else next.add(photoId);
       return next;
     });
-
-    if (!id) return;
-    if (willSelect) {
-      apiFetch<{ totalSelected: number }>(`/admin/events/${id}/selections`, {
-        method: "POST",
-        body: JSON.stringify({ photoIds: [photoId] }),
-      })
-        .then((res) => {
-          setEvent((prev) => (prev ? { ...prev, selectionCount: res.totalSelected } : prev));
-        })
-        .catch(() => undefined);
-    } else {
-      apiFetch<{ totalSelected: number }>(`/admin/events/${id}/selections/${photoId}`, {
-        method: "DELETE",
-      })
-        .then((res) => {
-          setEvent((prev) => (prev ? { ...prev, selectionCount: res.totalSelected } : prev));
-        })
-        .catch(() => undefined);
-    }
   }
 
   function handleSelectAll() {
     if (selectedPhotoIds.size === photos.length) {
-      const prevIds = Array.from(selectedPhotoIds);
-      const empty = new Set<string>();
-      setSelectedPhotoIds(empty);
-      persistSelectionCache(empty);
-      if (id) {
-        Promise.allSettled(
-          prevIds.map((pid) =>
-            apiFetch(`/admin/events/${id}/selections/${pid}`, { method: "DELETE" })
-          )
-        ).then(() => {
-          setEvent((prev) => (prev ? { ...prev, selectionCount: 0 } : prev));
-        });
-      }
+      setSelectedPhotoIds(new Set());
     } else {
-      const allIds = photos.map((p) => p.id);
-      const next = new Set(allIds);
-      setSelectedPhotoIds(next);
-      persistSelectionCache(next);
-      if (id && allIds.length > 0) {
-        apiFetch<{ totalSelected: number }>(`/admin/events/${id}/selections`, {
-          method: "POST",
-          body: JSON.stringify({ photoIds: allIds }),
-        })
-          .then((res) => {
-            setEvent((prev) => (prev ? { ...prev, selectionCount: res.totalSelected } : prev));
-          })
-          .catch(() => undefined);
-      }
+      setSelectedPhotoIds(new Set(photos.map((p) => p.id)));
     }
   }
 
@@ -187,6 +122,7 @@ export default function EventUpload() {
       });
       setPhotos((prev) => prev.filter((p) => !selectedPhotoIds.has(p.id)));
       setSelectedPhotoIds(new Set());
+      setConfirmBulkDelete(false);
       void loadEvent();
     } finally {
       setBulkDeleting(false);
@@ -339,16 +275,7 @@ export default function EventUpload() {
 
   useEffect(() => {
     void loadEvent();
-    if (!id) return;
-    apiFetch<{ selections: Array<{ photoId: string }> }>(`/admin/events/${id}/selections`)
-      .then((res) => {
-        const ids = new Set(res.selections.map((s) => s.photoId));
-        setSelectedPhotoIds(ids);
-        persistSelectionCache(ids);
-        setEvent((prev) => (prev ? { ...prev, selectionCount: ids.size } : prev));
-      })
-      .catch(() => undefined);
-  }, [loadEvent, id]);
+  }, [loadEvent]);
 
   useEffect(() => {
     void loadPhotos(activeFolderId);
@@ -657,7 +584,7 @@ export default function EventUpload() {
                   <span>
                     {selectedPhotoIds.size === photos.length
                       ? "Deselect All"
-                      : `Select All (${photos.length})`}
+                      : `Select to Manage (${photos.length})`}
                   </span>
                 </button>
                 {selectedPhotoIds.size > 0 && (
@@ -675,7 +602,7 @@ export default function EventUpload() {
                 <button
                   type="button"
                   disabled={bulkDeleting}
-                  onClick={() => void handleBulkDelete()}
+                  onClick={() => setConfirmBulkDelete(true)}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-red-700 hover:bg-red-800 text-white text-xs font-medium rounded-sm disabled:opacity-50 transition-colors cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -779,6 +706,45 @@ export default function EventUpload() {
           slug={event.slug}
           onClose={() => setShowQrModal(false)}
         />
+      )}
+
+      {confirmBulkDelete && (
+        <div className="fixed inset-0 z-50 bg-ink/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-alabaster border border-hairline rounded-sm w-full max-w-sm p-6 text-ink shadow-2xl space-y-4">
+            <div className="flex items-center gap-3 text-red-700">
+              <div className="w-9 h-9 rounded-sm bg-red-50 border border-red-200 flex items-center justify-center shrink-0">
+                <Trash2 className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="font-serif text-base text-ink">
+                  Delete {selectedPhotoIds.size} Selected Photos?
+                </h3>
+                <p className="text-xs text-stone">This action cannot be undone.</p>
+              </div>
+            </div>
+            <p className="text-xs text-stone leading-relaxed">
+              These photos will be permanently removed from Cloudflare R2 and the event gallery.
+            </p>
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmBulkDelete(false)}
+                disabled={bulkDeleting}
+                className="px-4 py-2 text-xs font-medium text-stone hover:text-ink cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleBulkDelete()}
+                disabled={bulkDeleting}
+                className="px-4 py-2 bg-red-700 hover:bg-red-800 text-white text-xs font-medium rounded-sm cursor-pointer disabled:opacity-50"
+              >
+                {bulkDeleting ? "Deleting..." : "Confirm Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {previewPhoto && (() => {

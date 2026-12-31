@@ -5,7 +5,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { generateSecret, generateURI, verifySync } from "otplib";
 import { z } from "zod";
 import { db } from "../db";
-import { adminSessions, passwordResetTokens, studios, users } from "../db/schema";
+import { adminSessions, passwordResetTokens, platformSettings, studios, users } from "../db/schema";
 import {
   ADMIN_COOKIE_NAME,
   ADMIN_REFRESH_COOKIE_NAME,
@@ -147,6 +147,24 @@ async function handleSignup(
 
   const passwordHash = await hashPassword(parsed.data.password);
 
+  // Enforce global platform settings (signupsEnabled + default limits)
+  const [pSettings] = await db
+    .select()
+    .from(platformSettings)
+    .where(eq(platformSettings.id, 1))
+    .limit(1);
+
+  if (pSettings && !pSettings.signupsEnabled) {
+    res.status(403).json({
+      error: "New studio signups are currently paused. Please try again later.",
+    });
+    return;
+  }
+
+  const defaultStorageLimitBytes =
+    pSettings?.defaultStorageLimitBytes ?? 5 * 1024 * 1024 * 1024;
+  const defaultEventLimit = pSettings?.defaultEventLimit ?? 3;
+
   const result = await db.transaction(async (tx) => {
     const [studio] = await tx
       .insert(studios)
@@ -154,8 +172,8 @@ async function handleSignup(
         name: parsed.data.studioName.trim(),
         slug,
         plan: "trial",
-        storageLimitBytes: 5 * 1024 * 1024 * 1024, // 5 GB trial
-        eventLimit: 3,
+        storageLimitBytes: defaultStorageLimitBytes,
+        eventLimit: defaultEventLimit,
       })
       .returning();
 

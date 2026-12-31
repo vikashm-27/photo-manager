@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import QRCode from "qrcode";
 import {
   Activity,
   Building2,
@@ -11,6 +12,7 @@ import {
   Pencil,
   RefreshCw,
   Search,
+  Settings as SettingsIcon,
   Shield,
   ShieldCheck,
   Trash2,
@@ -101,7 +103,25 @@ interface AuditLogRow {
   createdAt: string;
 }
 
-type TabKey = "overview" | "studios" | "users" | "events" | "activity";
+interface PlatformSettingsData {
+  signupsEnabled: boolean;
+  maintenanceMode: boolean;
+  announcementBanner: string | null;
+  announcementEnabled: boolean;
+  defaultStorageLimitBytes: number;
+  defaultEventLimit: number;
+  faceSearchGloballyEnabled: boolean;
+  updatedAt: string;
+}
+
+interface EnvStatus {
+  superAdminEmailConfigured: boolean;
+  require2fa: boolean;
+  resendConfigured: boolean;
+  razorpayConfigured: boolean;
+}
+
+type TabKey = "overview" | "studios" | "users" | "events" | "activity" | "settings";
 
 const PLAN_PRESETS: Record<
   "trial" | "starter" | "pro",
@@ -185,6 +205,66 @@ export default function SuperAdminDashboard() {
   });
   const [savingEvent, setSavingEvent] = useState(false);
 
+  // Platform Settings state
+  const [platformSettings, setPlatformSettings] = useState<PlatformSettingsData | null>(null);
+  const [envStatus, setEnvStatus] = useState<EnvStatus | null>(null);
+  const [settingsForm, setSettingsForm] = useState({
+    signupsEnabled: true,
+    maintenanceMode: false,
+    announcementBanner: "",
+    announcementEnabled: false,
+    defaultStorageLimitGb: 5,
+    defaultEventLimit: 3,
+    faceSearchGloballyEnabled: true,
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  // Owner 2FA state
+  const [totpQrDataUrl, setTotpQrDataUrl] = useState<string | null>(null);
+  const [totpSecret, setTotpSecret] = useState<string | null>(null);
+  const [totpCode, setTotpCode] = useState("");
+  const [totpEnabled, setTotpEnabled] = useState(false);
+  const [totpLoading, setTotpLoading] = useState(false);
+
+  async function handleSetup2fa() {
+    setError(null);
+    setTotpLoading(true);
+    try {
+      const res = await apiFetch<{ otpauthUrl: string; secret: string }>(
+        "/admin/auth/2fa/setup",
+        { method: "POST" }
+      );
+      const qr = await QRCode.toDataURL(res.otpauthUrl, { width: 180, margin: 1 });
+      setTotpQrDataUrl(qr);
+      setTotpSecret(res.secret);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to start 2FA setup");
+    } finally {
+      setTotpLoading(false);
+    }
+  }
+
+  async function handleVerify2fa(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setTotpLoading(true);
+    try {
+      await apiFetch("/admin/auth/2fa/verify", {
+        method: "POST",
+        body: JSON.stringify({ code: totpCode.trim() }),
+      });
+      setTotpEnabled(true);
+      setTotpQrDataUrl(null);
+      setTotpSecret(null);
+      setTotpCode("");
+      showToast("2FA enabled successfully");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Invalid 2FA code");
+    } finally {
+      setTotpLoading(false);
+    }
+  }
+
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     setTimeout(() => setToast((prev) => (prev === msg ? null : prev)), 3000);
@@ -195,7 +275,7 @@ export default function SuperAdminDashboard() {
       if (isRefresh) setRefreshing(true);
       setError(null);
       try {
-        const [ov, st, us, ev, lg] = await Promise.all([
+        const [ov, st, us, ev, lg, ps] = await Promise.all([
           apiFetch<{ kpis: OverviewKpis; auditLogs: AuditLogRow[] }>(
             "/super-admin/overview"
           ),
@@ -203,12 +283,28 @@ export default function SuperAdminDashboard() {
           apiFetch<{ users: UserRow[] }>("/super-admin/users"),
           apiFetch<{ events: EventRow[] }>("/super-admin/events"),
           apiFetch<{ auditLogs: AuditLogRow[] }>("/super-admin/audit-logs?limit=150"),
+          apiFetch<{ settings: PlatformSettingsData; envStatus: EnvStatus }>(
+            "/super-admin/settings"
+          ),
         ]);
         setKpis(ov.kpis);
         setStudios(st.studios);
         setUsers(us.users);
         setEvents(ev.events);
         setLogs(lg.auditLogs);
+        setPlatformSettings(ps.settings);
+        setEnvStatus(ps.envStatus);
+        setSettingsForm({
+          signupsEnabled: ps.settings.signupsEnabled,
+          maintenanceMode: ps.settings.maintenanceMode,
+          announcementBanner: ps.settings.announcementBanner || "",
+          announcementEnabled: ps.settings.announcementEnabled,
+          defaultStorageLimitGb: Number(
+            (ps.settings.defaultStorageLimitBytes / (1024 * 1024 * 1024)).toFixed(2)
+          ),
+          defaultEventLimit: ps.settings.defaultEventLimit,
+          faceSearchGloballyEnabled: ps.settings.faceSearchGloballyEnabled,
+        });
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           navigate("/login", { replace: true });
@@ -498,6 +594,23 @@ export default function SuperAdminDashboard() {
           </div>
         )}
 
+        {platformSettings &&
+          (platformSettings.maintenanceMode || !platformSettings.signupsEnabled) && (
+            <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+              <div className="font-medium">
+                {platformSettings.maintenanceMode && "Maintenance Mode is ON. "}
+                {!platformSettings.signupsEnabled && "New Studio Signups are PAUSED."}
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab("settings")}
+                className="underline underline-offset-2 font-medium cursor-pointer"
+              >
+                Manage in Settings
+              </button>
+            </div>
+          )}
+
         {/* KPI Cards */}
         {kpis && (
           <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -549,6 +662,7 @@ export default function SuperAdminDashboard() {
               { key: "users", label: `Users (${users.length})`, icon: Users },
               { key: "events", label: `Events (${events.length})`, icon: Calendar },
               { key: "activity", label: `Activity (${logs.length})`, icon: ShieldCheck },
+              { key: "settings", label: "Settings", icon: SettingsIcon },
             ] as const
           ).map((t) => {
             const Icon = t.icon;
@@ -991,6 +1105,357 @@ export default function SuperAdminDashboard() {
                 ))
               )}
             </div>
+          </section>
+        )}
+
+        {/* SETTINGS TAB */}
+        {tab === "settings" && (
+          <section className="max-w-3xl space-y-6">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSavingSettings(true);
+                setError(null);
+                try {
+                  const res = await apiFetch<{ settings: PlatformSettingsData }>(
+                    "/super-admin/settings",
+                    {
+                      method: "PATCH",
+                      body: JSON.stringify({
+                        signupsEnabled: settingsForm.signupsEnabled,
+                        maintenanceMode: settingsForm.maintenanceMode,
+                        announcementBanner: settingsForm.announcementBanner.trim() || null,
+                        announcementEnabled: settingsForm.announcementEnabled,
+                        defaultStorageLimitGb: Number(settingsForm.defaultStorageLimitGb),
+                        defaultEventLimit: Number(settingsForm.defaultEventLimit),
+                        faceSearchGloballyEnabled: settingsForm.faceSearchGloballyEnabled,
+                      }),
+                    }
+                  );
+                  setPlatformSettings(res.settings);
+                  showToast("Platform settings saved");
+                } catch (err) {
+                  setError(
+                    err instanceof ApiError ? err.message : "Failed to save settings"
+                  );
+                } finally {
+                  setSavingSettings(false);
+                }
+              }}
+              className="space-y-6"
+            >
+              {/* Global Toggles */}
+              <div className="bg-white border border-[#E8E5DF] rounded-xl divide-y divide-[#E8E5DF]">
+                {[
+                  {
+                    key: "signupsEnabled" as const,
+                    title: "Allow New Studio Signups",
+                    desc: "Turn off to pause new studio registrations during maintenance or invite-only launch.",
+                  },
+                  {
+                    key: "maintenanceMode" as const,
+                    title: "Maintenance Mode",
+                    desc: "Display a maintenance notice across public pages while keeping Super Admin accessible.",
+                  },
+                  {
+                    key: "faceSearchGloballyEnabled" as const,
+                    title: "Global AI Face Search",
+                    desc: "Instant kill-switch to enable or pause selfie face search across all galleries.",
+                  },
+                ].map((item) => {
+                  const checked = settingsForm[item.key];
+                  return (
+                    <div
+                      key={item.key}
+                      className="px-5 py-4 flex items-center justify-between gap-4"
+                    >
+                      <div>
+                        <div className="text-sm font-medium text-[#141413]">
+                          {item.title}
+                        </div>
+                        <div className="text-xs text-[#6B6862] mt-0.5">{item.desc}</div>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={checked}
+                        onClick={() =>
+                          setSettingsForm((prev) => ({
+                            ...prev,
+                            [item.key]: !prev[item.key],
+                          }))
+                        }
+                        className={`relative w-11 h-6 rounded-full transition-colors shrink-0 cursor-pointer ${
+                          checked ? "bg-[#141413]" : "bg-[#E8E5DF]"
+                        }`}
+                      >
+                        <span
+                          className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
+                            checked ? "translate-x-5" : "translate-x-0"
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Announcement Banner */}
+              <div className="bg-white border border-[#E8E5DF] rounded-xl p-5 space-y-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <h3 className="text-sm font-medium text-[#141413]">
+                      Announcement Banner
+                    </h3>
+                    <p className="text-xs text-[#6B6862]">
+                      Show a short message at the top of the app for all studios.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={settingsForm.announcementEnabled}
+                    onClick={() =>
+                      setSettingsForm((prev) => ({
+                        ...prev,
+                        announcementEnabled: !prev.announcementEnabled,
+                      }))
+                    }
+                    className={`relative w-11 h-6 rounded-full transition-colors shrink-0 cursor-pointer ${
+                      settingsForm.announcementEnabled ? "bg-[#141413]" : "bg-[#E8E5DF]"
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
+                        settingsForm.announcementEnabled ? "translate-x-5" : "translate-x-0"
+                      }`}
+                    />
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  maxLength={300}
+                  value={settingsForm.announcementBanner}
+                  onChange={(e) =>
+                    setSettingsForm((prev) => ({
+                      ...prev,
+                      announcementBanner: e.target.value,
+                    }))
+                  }
+                  placeholder="e.g. Scheduled maintenance tonight at 11 PM IST"
+                  className="w-full px-3.5 py-2 text-xs bg-[#FAF9F6] border border-[#E8E5DF] rounded-lg focus:outline-none focus:border-[#141413]"
+                />
+                {settingsForm.announcementEnabled && settingsForm.announcementBanner.trim() && (
+                  <div className="px-4 py-2 rounded-lg bg-[#141413] text-[#FAF9F6] text-xs text-center">
+                    Preview: {settingsForm.announcementBanner}
+                  </div>
+                )}
+              </div>
+
+              {/* Default Limits for New Free Studios */}
+              <div className="bg-white border border-[#E8E5DF] rounded-xl p-5 space-y-4">
+                <div>
+                  <h3 className="text-sm font-medium text-[#141413]">
+                    Default Limits for New Studios
+                  </h3>
+                  <p className="text-xs text-[#6B6862]">
+                    Applied automatically when a new studio signs up. Existing studios keep their current limits.
+                  </p>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-4 text-xs">
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-[0.14em] text-[#6B6862] mb-1">
+                      Default Storage (GB)
+                    </label>
+                    <input
+                      type="number"
+                      min={0.5}
+                      max={1000}
+                      step="0.5"
+                      required
+                      value={settingsForm.defaultStorageLimitGb}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          defaultStorageLimitGb: Number(e.target.value),
+                        }))
+                      }
+                      className="w-full px-3.5 py-2 border border-[#E8E5DF] rounded-lg font-mono focus:outline-none focus:border-[#141413]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-[0.14em] text-[#6B6862] mb-1">
+                      Default Event Limit
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={1000}
+                      required
+                      value={settingsForm.defaultEventLimit}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          defaultEventLimit: Number(e.target.value),
+                        }))
+                      }
+                      className="w-full px-3.5 py-2 border border-[#E8E5DF] rounded-lg font-mono focus:outline-none focus:border-[#141413]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[11px] text-[#6B6862] font-mono">
+                  {platformSettings?.updatedAt
+                    ? `Last saved: ${new Date(platformSettings.updatedAt).toLocaleString()}`
+                    : "Not saved yet"}
+                </span>
+                <button
+                  type="submit"
+                  disabled={savingSettings}
+                  className="px-6 py-2.5 rounded-full bg-[#141413] text-[#FAF9F6] text-xs font-medium hover:bg-zinc-800 disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  {savingSettings ? "Saving..." : "Save Platform Settings"}
+                </button>
+              </div>
+            </form>
+
+            {/* Two-Factor Authentication (2FA) */}
+            <div className="bg-white border border-[#E8E5DF] rounded-xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0" />
+                  <div>
+                    <h3 className="font-serif text-base text-[#141413]">
+                      Two-Factor Authentication (2FA)
+                    </h3>
+                    <p className="text-xs text-[#6B6862]">
+                      Required for Super Admin access using Google Authenticator or Authy.
+                    </p>
+                  </div>
+                </div>
+                {!totpQrDataUrl && !totpEnabled && (
+                  <button
+                    type="button"
+                    disabled={totpLoading}
+                    onClick={() => void handleSetup2fa()}
+                    className="px-4 py-2 rounded-full bg-[#141413] text-[#FAF9F6] text-xs font-medium hover:bg-zinc-800 disabled:opacity-50 cursor-pointer shrink-0"
+                  >
+                    {totpLoading ? "Starting..." : "Enable 2FA"}
+                  </button>
+                )}
+                {totpEnabled && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-medium">
+                    Enabled
+                  </span>
+                )}
+              </div>
+
+              {totpQrDataUrl && (
+                <form
+                  onSubmit={handleVerify2fa}
+                  className="pt-4 border-t border-[#E8E5DF] flex flex-col sm:flex-row items-start sm:items-center gap-5"
+                >
+                  <img
+                    src={totpQrDataUrl}
+                    alt="2FA QR Code"
+                    className="w-36 h-36 rounded-lg border border-[#E8E5DF] bg-white p-1.5 shrink-0"
+                  />
+                  <div className="space-y-3 flex-1 w-full">
+                    <p className="text-xs text-[#6B6862]">
+                      Scan this QR code in Google Authenticator or Authy, or enter secret:{" "}
+                      <span className="font-mono text-[#141413] bg-[#FAF9F6] px-1.5 py-0.5 rounded border border-[#E8E5DF]">
+                        {totpSecret}
+                      </span>
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        value={totpCode}
+                        onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ""))}
+                        placeholder="6-digit code"
+                        className="w-40 px-3.5 py-2 text-xs font-mono tracking-[0.2em] border border-[#E8E5DF] rounded-lg bg-[#FAF9F6] focus:outline-none focus:border-[#141413]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={totpLoading || totpCode.length !== 6}
+                        className="px-4 py-2 rounded-full bg-[#141413] text-[#FAF9F6] text-xs font-medium hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
+                      >
+                        {totpLoading ? "Verifying..." : "Verify & Enable"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTotpQrDataUrl(null);
+                          setTotpSecret(null);
+                          setTotpCode("");
+                        }}
+                        className="px-3 py-2 text-xs text-[#6B6862] hover:text-[#141413] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              )}
+            </div>
+
+            {/* Read-Only Environment Status */}
+            {envStatus && (
+              <div className="bg-white border border-[#E8E5DF] rounded-xl p-5 space-y-3">
+                <h3 className="text-xs uppercase tracking-[0.14em] font-semibold text-[#141413]">
+                  System Environment Status (Read-Only)
+                </h3>
+                <div className="grid sm:grid-cols-2 gap-2.5 text-xs">
+                  {[
+                    {
+                      label: "Owner Allowlist (SUPER_ADMIN_EMAIL)",
+                      ok: envStatus.superAdminEmailConfigured,
+                      onText: "Configured",
+                      offText: "Missing",
+                    },
+                    {
+                      label: "Mandatory Owner 2FA",
+                      ok: envStatus.require2fa,
+                      onText: "Enforced",
+                      offText: "Off",
+                    },
+                    {
+                      label: "Email Service (Resend)",
+                      ok: envStatus.resendConfigured,
+                      onText: "Connected",
+                      offText: "Dev Console Only",
+                    },
+                    {
+                      label: "Billing (Razorpay)",
+                      ok: envStatus.razorpayConfigured,
+                      onText: "Live",
+                      offText: "Manual Pilot Mode",
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-[#FAF9F6] border border-[#E8E5DF]"
+                    >
+                      <span className="text-[#6B6862]">{item.label}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
+                          item.ok
+                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            : "bg-amber-50 text-amber-800 border border-amber-200"
+                        }`}
+                      >
+                        {item.ok ? item.onText : item.offText}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
         )}
       </main>

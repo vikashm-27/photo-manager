@@ -7,6 +7,7 @@ import {
   auditLogs,
   events,
   photos,
+  platformSettings,
   selections,
   studios,
   users,
@@ -627,6 +628,113 @@ router.get("/audit-logs", async (req, res) => {
       : rows;
 
   res.json({ auditLogs: filtered });
+});
+
+const updatePlatformSettingsSchema = z
+  .object({
+    signupsEnabled: z.boolean().optional(),
+    maintenanceMode: z.boolean().optional(),
+    announcementBanner: z.string().trim().max(300).nullable().optional(),
+    announcementEnabled: z.boolean().optional(),
+    defaultStorageLimitGb: z.number().min(0.5).max(1000).optional(),
+    defaultEventLimit: z.number().int().min(1).max(1000).optional(),
+    faceSearchGloballyEnabled: z.boolean().optional(),
+  })
+  .strict();
+
+async function getOrCreatePlatformSettings() {
+  const [existing] = await db
+    .select()
+    .from(platformSettings)
+    .where(eq(platformSettings.id, 1))
+    .limit(1);
+  if (existing) return existing;
+
+  const [created] = await db
+    .insert(platformSettings)
+    .values({ id: 1 })
+    .onConflictDoNothing()
+    .returning();
+  if (created) return created;
+
+  const [retry] = await db
+    .select()
+    .from(platformSettings)
+    .where(eq(platformSettings.id, 1))
+    .limit(1);
+  return retry;
+}
+
+router.get("/settings", async (_req, res) => {
+  const settings = await getOrCreatePlatformSettings();
+  res.json({
+    settings,
+    envStatus: {
+      superAdminEmailConfigured: Boolean((process.env.SUPER_ADMIN_EMAIL || "").trim()),
+      require2fa: process.env.SUPER_ADMIN_REQUIRE_2FA !== "false",
+      resendConfigured: Boolean((process.env.RESEND_API_KEY || "").trim()),
+      razorpayConfigured: Boolean(
+        (process.env.RAZORPAY_KEY_ID || "").trim() &&
+          (process.env.RAZORPAY_WEBHOOK_SECRET || "").trim()
+      ),
+    },
+  });
+});
+
+router.patch("/settings", async (req: AuthenticatedRequest, res) => {
+  const parsed = updatePlatformSettingsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid settings" });
+    return;
+  }
+
+  await getOrCreatePlatformSettings();
+
+  const updates: Partial<typeof platformSettings.$inferInsert> = {
+    updatedAt: new Date(),
+    updatedBy: req.user!.id,
+  };
+  if (parsed.data.signupsEnabled !== undefined) {
+    updates.signupsEnabled = parsed.data.signupsEnabled;
+  }
+  if (parsed.data.maintenanceMode !== undefined) {
+    updates.maintenanceMode = parsed.data.maintenanceMode;
+  }
+  if (parsed.data.announcementBanner !== undefined) {
+    updates.announcementBanner = parsed.data.announcementBanner || null;
+  }
+  if (parsed.data.announcementEnabled !== undefined) {
+    updates.announcementEnabled = parsed.data.announcementEnabled;
+  }
+  if (parsed.data.defaultStorageLimitGb !== undefined) {
+    updates.defaultStorageLimitBytes = Math.round(
+      parsed.data.defaultStorageLimitGb * 1024 * 1024 * 1024
+    );
+  }
+  if (parsed.data.defaultEventLimit !== undefined) {
+    updates.defaultEventLimit = parsed.data.defaultEventLimit;
+  }
+  if (parsed.data.faceSearchGloballyEnabled !== undefined) {
+    updates.faceSearchGloballyEnabled = parsed.data.faceSearchGloballyEnabled;
+  }
+
+  const [updated] = await db
+    .update(platformSettings)
+    .set(updates)
+    .where(eq(platformSettings.id, 1))
+    .returning();
+
+  await db.insert(auditLogs).values({
+    actorType: "super_admin",
+    actorId: req.user!.id,
+    action: "platform_settings_updated",
+    metadata: {
+      changes: parsed.data,
+      byEmail: req.user!.email,
+    },
+  });
+
+  res.json({ settings: updated });
 });
 
 export default router;
